@@ -654,43 +654,47 @@ body:not(.racing) .race-only {
   height: 220px;
 }
 
-/* Callouts: a green pill for what earned you something, a small yellow
+/* Callouts: boost calls for what earned you something, a small yellow
    ticker for everything else, and big words that fly across. */
+/* What earned the player something: outlined italic caps, no box, in the
+   color of the boost it gave, sliding in fast and drifting off. */
 .pill {
   position: fixed;
-  top: 92px;
-  left: 50%;
-  padding: 4px 40px 6px;
-  font-size: 2.2rem;
+  top: 96px;
+  left: 0;
+  right: 0;
+  font-size: 2.6rem;
   font-weight: 800;
+  text-align: center;
+  text-transform: uppercase;
   white-space: nowrap;
-  color: #fff;
-  -webkit-text-stroke: 5px var(--ink);
+  color: var(--boost, #ffd43b);
+  -webkit-text-stroke: 7px var(--ink);
   paint-order: stroke fill;
-  background: linear-gradient(180deg, #8ef04a, #3fb51c 60%, #2e9a12);
-  border: 3px solid var(--ink);
-  border-radius: 999px;
-  transform: translateX(-50%) skewX(-10deg);
+  text-shadow: 3px 4px 0 rgba(0, 0, 0, 0.35);
   opacity: 0;
 }
 
 .pill.show {
-  animation: pill 1.5s ease-out forwards;
+  animation: boost-call 1.3s ease-out forwards;
 }
 
-@keyframes pill {
+@keyframes boost-call {
   0% {
     opacity: 0;
-    transform: translateX(-50%) skewX(-10deg) scale(0.6);
+    transform: translateX(-80px) skewX(-12deg);
   }
-  10%,
-  80% {
+  12% {
     opacity: 1;
-    transform: translateX(-50%) skewX(-10deg) scale(1);
+    transform: translateX(0) skewX(-12deg);
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(14px) skewX(-12deg);
   }
   100% {
     opacity: 0;
-    transform: translateX(-50%) skewX(-10deg) scale(1);
+    transform: translateX(60px) skewX(-12deg);
   }
 }
 

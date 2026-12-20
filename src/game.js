@@ -408,7 +408,8 @@ function playerEvents(events) {
       play(e);
       sparkle(state.player.kart);
     } else if (e.startsWith('turbo')) {
-      pill(['Drift boost', 'Big drift boost', 'Max drift boost'][Number(e.slice(5)) - 1]);
+      const tier = Number(e.slice(5));
+      pill(['Drift boost', 'Big drift boost', 'Max drift boost'][tier - 1], SPARK_COLORS[tier - 1]);
     } else if (e === 'spin') {
       state.shake = Math.max(state.shake, 0.4);
     }
@@ -425,11 +426,14 @@ function completeLap() {
 }
 
 /**
- * Shows what just earned the player something, in a green pill.
+ * Calls out what just earned the player something.
  * @param {string} text
+ * @param {string=} color The boost's color; gold by default.
  */
-function pill(text) {
-  restart($('pill'), text);
+function pill(text, color = '#ffd43b') {
+  const el = $('pill');
+  el.style.setProperty('--boost', color);
+  restart(el, text);
 }
 
 /**
