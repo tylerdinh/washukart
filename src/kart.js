@@ -42,17 +42,20 @@ export let Controls;
 
 /**
  * The look of a racer.
- * @typedef {{name: string, kart: string, fur: string, muzzle: string, ears: string}}
+ * @typedef {{name: string, kart: string, fur: string, muzzle: string}}
  */
 export let Character;
 
-/** The racers. The first is the player's. */
+/**
+ * The racers, all bears. The first is the player's; the CPUs follow in
+ * order of skill.
+ */
 export const CHARACTERS = [
-  {name: 'Bear', kart: '#c8102e', fur: '#7a4a2a', muzzle: '#d9b48a', ears: 'round'},
-  {name: 'Squirrel', kart: '#1f8a5c', fur: '#8c8580', muzzle: '#e8e0d6', ears: 'tuft'},
-  {name: 'Duck', kart: '#f2b705', fur: '#f4f1e8', muzzle: '#f08a24', ears: 'none'},
-  {name: 'Fox', kart: '#2f6fd6', fur: '#d4682a', muzzle: '#f5ede0', ears: 'point'},
-  {name: 'Raccoon', kart: '#8a4fd1', fur: '#77787d', muzzle: '#2c2c30', ears: 'round'},
+  {name: 'Bear', kart: '#c8102e', fur: '#7a4a2a', muzzle: '#d9b48a'},
+  {name: 'Max Bearstappen', kart: '#2f6fd6', fur: '#5a3a22', muzzle: '#b08458'},
+  {name: 'Charles Leclaw', kart: '#1f8a5c', fur: '#efebe2', muzzle: '#fbf8f1'},
+  {name: 'Oscar Pawstri', kart: '#f2b705', fur: '#c08a4e', muzzle: '#ecd2a6'},
+  {name: 'Sebearstian Vettel', kart: '#8a4fd1', fur: '#2b2b2e', muzzle: '#c9a27a'},
 ];
 
 export class Kart {
@@ -502,43 +505,15 @@ function buildKartMesh(c) {
   head.position.set(-0.4, 1.5, 0);
   body.add(head);
   add(head, new THREE.SphereGeometry(0.42, 22, 16), fur, 0, 0, 0);
-  const duck = c.name === 'Duck';
-  if (duck) {
-    add(head, new THREE.SphereGeometry(0.2, 16, 10), muzzle, 0.42, -0.08, 0).scale.set(1.4, 0.38, 1.1);
-  } else {
-    const snout = add(head, new THREE.SphereGeometry(0.19, 16, 12), muzzle, 0.33, -0.1, 0);
-    snout.scale.set(c.name === 'Fox' ? 1.6 : 1.1, 0.8, 1);
-    add(head, new THREE.SphereGeometry(0.065, 10, 8), black, c.name === 'Fox' ? 0.62 : 0.52, -0.03, 0);
-  }
+  add(head, new THREE.SphereGeometry(0.19, 16, 12), muzzle, 0.33, -0.1, 0).scale.set(1.1, 0.8, 1);
+  add(head, new THREE.SphereGeometry(0.065, 10, 8), black, 0.52, -0.03, 0);
   for (const z of [0.15, -0.15]) {
     add(head, new THREE.SphereGeometry(0.085, 12, 10), eyeWhite, 0.32, 0.12, z);
     add(head, new THREE.SphereGeometry(0.045, 8, 6), black, 0.39, 0.13, z);
   }
-  if (c.ears === 'round') {
-    for (const z of [0.27, -0.27]) {
-      add(head, new THREE.SphereGeometry(0.15, 14, 10), fur, -0.05, 0.36, z);
-      add(head, new THREE.SphereGeometry(0.08, 10, 8), muzzle, 0.03, 0.37, z);
-    }
-  } else if (c.ears === 'point' || c.ears === 'tuft') {
-    for (const z of [0.2, -0.2]) {
-      add(head, new THREE.ConeGeometry(0.13, 0.38, 10), fur, -0.05, 0.45, z).rotation.x = -Math.sign(z) * 0.3;
-    }
-  }
-  if (c.name === 'Raccoon') {
-    add(head, new THREE.TorusGeometry(0.3, 0.07, 6, 18, Math.PI), black, 0.18, 0.12, 0).rotation.set(0, Math.PI / 2, 0);
-  }
-  if (c.name === 'Squirrel' || c.name === 'Raccoon') {
-    const tail = new THREE.Group();
-    tail.position.set(-1.0, 1.0, 0);
-    body.add(tail);
-    for (let i = 0; i < 5; i++) {
-      const ringed = c.name === 'Raccoon' && i % 2;
-      add(tail, new THREE.SphereGeometry(0.28 - i * 0.02, 12, 10), ringed ? black : fur,
-          -0.15 - Math.sin(i * 0.5) * 0.25, i * 0.25, 0);
-    }
-  }
-  if (c.name === 'Fox') {
-    add(body, new THREE.ConeGeometry(0.22, 0.9, 12), fur, -1.25, 0.95, 0).rotation.z = 1.2;
+  for (const z of [0.27, -0.27]) {
+    add(head, new THREE.SphereGeometry(0.15, 14, 10), fur, -0.05, 0.36, z);
+    add(head, new THREE.SphereGeometry(0.08, 10, 8), muzzle, 0.03, 0.37, z);
   }
 
   for (const [x, z, front] of [[0.78, 0.72, true], [0.78, -0.72, true], [-0.72, 0.78, false], [-0.72, -0.78, false]]) {

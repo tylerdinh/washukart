@@ -355,6 +355,32 @@ function callout(text) {
   el.classList.add('show');
 }
 
+/**
+ * Moves the highlight in whichever menu is open with the arrow keys, and
+ * picks the highlighted entry with Enter.
+ */
+function navigateMenu() {
+  const open = ['menu', 'results', 'pause'].map($).find((el) => !el.hidden);
+  if (!open) return;
+  const buttons = [...open.querySelectorAll('.menu-list button')];
+  let i = buttons.findIndex((b) => b.classList.contains('selected'));
+  if (i < 0) select(buttons[(i = 0)]);
+  const move = (consume('down') ? 1 : 0) - (consume('up') ? 1 : 0);
+  if (move) {
+    select(buttons[(i + move + buttons.length) % buttons.length]);
+    play('tick');
+  }
+  if (consume('confirm')) {
+    const chosen = buttons.find((b) => b.classList.contains('selected'));
+    if (chosen && document.body.classList.contains('ready')) chosen.click();
+  }
+}
+
+/** Highlights one menu entry and clears its siblings. */
+function select(button) {
+  for (const b of button.parentElement.children) b.classList.toggle('selected', b === button);
+}
+
 /** Records a racer crossing the finish line for the last time. */
 function finish(r) {
   r.finishTime = state.raceTime;
@@ -382,6 +408,7 @@ function showResults() {
   state.mode = 'results';
   state.resume = 'race';
   $('results').hidden = false;
+  clearPresses();
   renderResults();
 }
 
@@ -446,8 +473,9 @@ function placeCamera(blend, dt = 0) {
 }
 
 /**
- * Draws a speedometer: an arc that fills with speed, a needle, and the
- * speed in km/h. It glows while boosting.
+ * Draws a speedometer in a chrome bezel: an arc that fills with speed, a red
+ * zone near the top, a needle, and the speed in km/h in chrome numerals. It
+ * glows while boosting.
  */
 function drawGauge() {
   const c = /** @type {!HTMLCanvasElement} */ ($('gauge'));
@@ -456,55 +484,91 @@ function drawGauge() {
   const kmh = k.speed * 3.6;
   const max = 140;
   const cx = c.width / 2;
-  const cy = c.height - 18;
-  const r = 92;
+  const cy = c.height - 14;
+  const r = 96;
   const from = Math.PI * 0.95;
   const to = Math.PI * 2.05;
-  const at = from + (to - from) * Math.min(1, kmh / max);
+  const angle = (v) => from + (to - from) * Math.min(1, v / max);
   g.clearRect(0, 0, c.width, c.height);
-  g.lineCap = 'round';
-  g.lineWidth = 16;
-  g.strokeStyle = 'rgba(20, 22, 30, 0.7)';
+  g.lineCap = 'butt';
+  // Bezel and face.
+  const bezel = g.createLinearGradient(0, cy - r, 0, cy);
+  bezel.addColorStop(0, '#ffffff');
+  bezel.addColorStop(0.45, '#c9d5e3');
+  bezel.addColorStop(0.5, '#5d6e86');
+  bezel.addColorStop(1, '#dfe8f2');
+  g.lineWidth = 26;
+  g.strokeStyle = '#0b1222';
+  g.beginPath();
+  g.arc(cx, cy, r, from - 0.06, to + 0.06);
+  g.stroke();
+  g.lineWidth = 22;
+  g.strokeStyle = bezel;
+  g.beginPath();
+  g.arc(cx, cy, r, from - 0.05, to + 0.05);
+  g.stroke();
+  g.lineWidth = 14;
+  g.strokeStyle = '#101830';
   g.beginPath();
   g.arc(cx, cy, r, from, to);
   g.stroke();
+  g.strokeStyle = 'rgba(255, 40, 60, 0.55)';
+  g.beginPath();
+  g.arc(cx, cy, r, angle(110), to);
+  g.stroke();
+  // The speed itself.
   const fill = g.createLinearGradient(cx - r, 0, cx + r, 0);
-  fill.addColorStop(0, '#ffffff');
-  fill.addColorStop(0.7, '#ffd84a');
+  fill.addColorStop(0, '#7fd8ff');
+  fill.addColorStop(0.6, '#ffd84a');
   fill.addColorStop(1, '#ff3f3f');
   g.strokeStyle = k.boosting ? '#ff9a2a' : fill;
-  g.shadowColor = k.boosting ? '#ff9a2a' : 'transparent';
-  g.shadowBlur = k.boosting ? 16 : 0;
-  g.lineWidth = 10;
+  g.shadowColor = k.boosting ? '#ff9a2a' : '#7fd8ff';
+  g.shadowBlur = k.boosting ? 18 : 8;
+  g.lineWidth = 9;
   g.beginPath();
-  g.arc(cx, cy, r, from, at);
+  g.arc(cx, cy, r, from, angle(kmh));
   g.stroke();
   g.shadowBlur = 0;
-  g.strokeStyle = '#fff';
-  g.lineWidth = 2;
+  g.fillStyle = '#fff';
+  g.font = 'italic 700 11px "DM Sans", sans-serif';
+  g.textAlign = 'center';
   for (let v = 0; v <= max; v += 20) {
-    const a = from + (to - from) * v / max;
+    const a = angle(v);
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
     g.beginPath();
-    g.moveTo(cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
-    g.lineTo(cx + Math.cos(a) * (r - 22), cy + Math.sin(a) * (r - 22));
+    g.moveTo(cx + Math.cos(a) * (r - 9), cy + Math.sin(a) * (r - 9));
+    g.lineTo(cx + Math.cos(a) * (r - 18), cy + Math.sin(a) * (r - 18));
     g.stroke();
+    g.fillText(String(v), cx + Math.cos(a) * (r - 28), cy + Math.sin(a) * (r - 28) + 4);
   }
-  g.strokeStyle = '#ff3f3f';
+  g.strokeStyle = '#ff2a3a';
+  g.shadowColor = '#ff2a3a';
+  g.shadowBlur = 6;
   g.lineWidth = 4;
   g.beginPath();
   g.moveTo(cx, cy);
-  g.lineTo(cx + Math.cos(at) * (r - 8), cy + Math.sin(at) * (r - 8));
+  g.lineTo(cx + Math.cos(angle(kmh)) * (r - 10), cy + Math.sin(angle(kmh)) * (r - 10));
   g.stroke();
-  g.fillStyle = '#fff';
-  g.font = 'italic 700 38px "DM Sans", sans-serif';
-  g.textAlign = 'center';
-  g.lineWidth = 5;
-  g.strokeStyle = '#1d1b19';
-  g.strokeText(String(Math.round(kmh)), cx, cy - 6);
-  g.fillText(String(Math.round(kmh)), cx, cy - 6);
-  g.font = 'italic 700 13px "DM Sans", sans-serif';
-  g.strokeText('KM/H', cx, cy + 12);
-  g.fillText('KM/H', cx, cy + 12);
+  g.shadowBlur = 0;
+  // Chrome numerals.
+  const digits = g.createLinearGradient(0, cy - 50, 0, cy - 12);
+  digits.addColorStop(0, '#ffffff');
+  digits.addColorStop(0.45, '#e8eef6');
+  digits.addColorStop(0.5, '#8d9db3');
+  digits.addColorStop(1, '#ffffff');
+  g.font = 'italic 700 40px "DM Sans", sans-serif';
+  g.lineWidth = 6;
+  g.lineJoin = 'round';
+  g.strokeStyle = '#05070d';
+  g.strokeText(String(Math.round(kmh)), cx, cy - 14);
+  g.fillStyle = digits;
+  g.fillText(String(Math.round(kmh)), cx, cy - 14);
+  g.font = 'italic 700 12px "DM Sans", sans-serif';
+  g.lineWidth = 4;
+  g.strokeText('KM/H', cx, cy + 2);
+  g.fillStyle = '#ffd84a';
+  g.fillText('KM/H', cx, cy + 2);
 }
 
 /** Streaks rushing out from the middle of the screen while boosting or flat out. */
@@ -754,8 +818,9 @@ function frame(now) {
     const z = -222 + Math.sin(t * 0.05) * 60;
     camera.position.set(x, state.world.heightAt(x, z) + 4, z);
     camera.lookAt(320, state.world.heightAt(320, -223) + 14, -223);
-    if (consume('confirm')) startRace();
+    navigateMenu();
   } else {
+    if (state.mode === 'paused' || state.mode === 'results') navigateMenu();
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
     if (state.mode !== 'paused') {
       placeCamera(1 - Math.exp(-dt * 8), dt);
@@ -776,6 +841,10 @@ function frame(now) {
 window.addEventListener('resize', resize);
 resize();
 initInput();
+document.body.classList.toggle('touch', prefersTouch());
+for (const button of document.querySelectorAll('.menu-list button')) {
+  button.addEventListener('pointerenter', () => select(button));
+}
 $('play-race').addEventListener('click', startRace);
 $('play-free').addEventListener('click', startFree);
 $('again').addEventListener('click', startRace);

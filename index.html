@@ -42,23 +42,31 @@
   <canvas id="scene" aria-hidden="true"></canvas>
 
   <section class="menu" id="menu">
-    <div class="menu-card">
-      <h1>WashU Kart</h1>
-      <p class="tagline">The whole campus is the track.</p>
-      <p class="loading" id="loading">Laying out campus…</p>
-      <div class="menu-buttons">
-        <button id="play-race" class="primary">Race <small>Campus Loop · 2 laps · Brookings to Mudd Field and back</small></button>
-        <button id="play-free">Free drive <small>The whole campus, no rules</small></button>
+    <header class="title">
+      <h1 class="logo"><span class="logo-top">WashU</span><span class="logo-bottom">Kart</span></h1>
+      <p class="subtitle">Campus Grand Prix</p>
+    </header>
+    <div class="menu-body">
+      <div class="menu-column">
+        <p class="loading" id="loading">Now loading</p>
+        <nav class="menu-list" aria-label="Main menu">
+          <button id="play-race">Race <small>Campus Loop · 2 laps</small></button>
+          <button id="play-free">Free drive <small>The whole campus, no rules</small></button>
+        </nav>
+        <p class="best" id="best"></p>
+        <p class="press-start">Press Enter</p>
       </div>
-      <p class="best" id="best"></p>
-      <dl class="keys">
-        <dt>Drive</dt><dd>Arrow keys or WASD</dd>
-        <dt>Drift</dt><dd>Press Space to hop, steer as you land, hold to charge sparks, release to boost</dd>
-        <dt>Rocket start</dt><dd>Hit the gas just as the last light comes on</dd>
-        <dt>Item</dt><dd>Shift or E</dd>
-        <dt>Back on course</dt><dd>R</dd>
-        <dt>Pause</dt><dd>Esc</dd>
-      </dl>
+      <div class="box controls">
+        <h2>Controls</h2>
+        <dl class="keys">
+          <dt>Drive</dt><dd>Arrow keys or WASD</dd>
+          <dt>Drift</dt><dd>Space to hop, steer as you land, hold for sparks, let go to boost</dd>
+          <dt>Rocket start</dt><dd>Gas just as the third light comes on</dd>
+          <dt>Item</dt><dd>Shift or E</dd>
+          <dt>Back on course</dt><dd>R</dd>
+          <dt>Pause</dt><dd>Esc</dd>
+        </dl>
+      </div>
     </div>
     <p class="fineprint">An unofficial student project, not affiliated with Washington University in St. Louis. <span id="attribution"></span></p>
   </section>
@@ -85,29 +93,31 @@
   </div>
 
   <section class="panel" id="results" hidden>
-    <div class="menu-card">
+    <div class="box">
       <h2>Results</h2>
       <ol class="results" id="results-list"></ol>
       <p class="best" id="results-best"></p>
-      <div class="menu-buttons">
-        <button id="again" class="primary">Race again</button>
+      <nav class="menu-list" aria-label="After the race">
+        <button id="again">Race again</button>
         <button id="results-free">Free drive</button>
         <button id="results-menu">Main menu</button>
-      </div>
+      </nav>
     </div>
   </section>
 
   <section class="panel" id="pause" hidden>
-    <div class="menu-card">
+    <div class="box">
       <h2>Paused</h2>
-      <div class="menu-buttons">
-        <button id="resume" class="primary">Resume</button>
+      <nav class="menu-list" aria-label="Pause">
+        <button id="resume">Resume</button>
         <button id="restart">Restart</button>
         <button id="mute">Sound on</button>
         <button id="quit">Main menu</button>
-      </div>
+      </nav>
     </div>
   </section>
+
+  <div class="scanlines" aria-hidden="true"></div>
 
   <div class="touch-controls" aria-hidden="true">
     <div class="pad left">
