@@ -14,11 +14,17 @@ const LANDMARKS = [
   [372, -222.5], // Brookings Hall's front steps.
   [266, -226], // Brookings Quadrangle, through the arch.
   [40, -262], // Between Graham Chapel and Olin Library.
-  [-160, -330], // Mudd Field.
-  [-184, -190], // Between Simon Hall and the DUC.
   [60, -75], // Forsyth Boulevard.
-  [430, -100], // The east end.
+  [405, -52], // Forsyth, at the east end.
   [400, -180], // Brookings's front lawn.
+];
+/**
+ * Straight cuts across open lawn, each from where it leaves the route to
+ * where it rejoins: as slow as grass, so they pay off only with a boost.
+ */
+const SHORTCUTS = [
+  [[299.8, -225.8], [242, -188.7]], // Across Brookings Quadrangle.
+  [[346.6, -36.9], [390.3, -69.3]], // Off Forsyth, across the lawn by the east end.
 ];
 const CLEARANCE = 2.2;
 
@@ -204,8 +210,28 @@ const nearPassage = (x, z) => passages.some((w) => {
   return false;
 });
 
-// Ease the line away from walls it passes close to, where there is room.
+/** How far from walls the line keeps, where there is room. */
 const ROOM = 3.2;
+
+// First smooth out the jogs the path network forces, wherever nothing is in
+// the way, so the track flows; points near walls stay put, or the curve
+// between them would cut toward the wall.
+const SMOOTHING = 16;
+for (let pass = 0; pass < SMOOTHING; pass++) {
+  for (let i = 0; i < route.length; i++) {
+    const p = route[i];
+    if (nearPassage(p[0], p[1])) continue;
+    const a = route[(i - 1 + route.length) % route.length];
+    const b = route[(i + 1) % route.length];
+    const moved = [p[0] + ((a[0] + b[0]) / 2 - p[0]) * 0.5, p[1] + ((a[1] + b[1]) / 2 - p[1]) * 0.5];
+    const d = wallDistance(...moved);
+    if (d < ROOM + 1.5 || wallDistance(...p) < ROOM + 1.5) continue;
+    p[0] = Math.round(moved[0] * 10) / 10;
+    p[1] = Math.round(moved[1] * 10) / 10;
+  }
+}
+
+// Then ease the line away from walls it passes close to, where there is room.
 for (const p of route) {
   if (nearPassage(p[0], p[1])) continue;
   for (let pass = 0; pass < 3; pass++) {
@@ -246,5 +272,15 @@ for (let i = 0; i < trackShape.count; i++) {
 }
 // Clearance per sample of the route as the game samples it (buildTrack at 2 m),
 // so CPU drivers keep to the middle where walls are close.
-writeFileSync(new URL('../src/route.json', import.meta.url), JSON.stringify({points: route, step: 2, clearance}));
+const nearest = ([x, z]) => {
+  let best = 0;
+  for (let i = 1; i < trackShape.count; i++) {
+    if (Math.hypot(trackShape.x[i] - x, trackShape.z[i] - z) < Math.hypot(trackShape.x[best] - x, trackShape.z[best] - z)) {
+      best = i;
+    }
+  }
+  return best;
+};
+const shortcuts = SHORTCUTS.map(([a, b]) => [nearest(a), nearest(b)]);
+writeFileSync(new URL('../src/route.json', import.meta.url), JSON.stringify({points: route, step: 2, clearance, shortcuts}));
 console.log(`${route.length} points, ${Math.round(trackShape.length)} m, ${tight} tight samples`);

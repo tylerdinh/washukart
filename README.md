@@ -8,7 +8,7 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 
 ## What's in it
 
-- **Race**: two laps of the Campus Loop against four CPU karts. Start under the gantry on Brookings's front steps, drive through the Brookings arch and across Brookings Quad, past Olin Library and Graham Chapel, around Mudd Field, and back along Forsyth Boulevard. Gold chevrons mark the way; paw tokens give an espresso (boost), a dining tray (thrown ahead) or a soda spill (dropped behind).
+- **Race**: three laps of the Campus Loop against four CPU karts, on a track painted over the campus with rumble-strip curbs, barriers and arrow boards at the corners. Start under the gantry on Brookings's front steps, drive through the Brookings arch and across Brookings Quad, past Olin Library and Graham Chapel, and back along Forsyth Boulevard. Boost pads, two jump ramps (land one for a boost) and two dirt shortcuts, across Brookings Quad and off the east end of Forsyth, that only pay off with a boost. Item boxes give an espresso (boost), a dining tray (thrown ahead) or a soda spill (dropped behind).
 - **Free drive**: the whole map, no rules.
 - **Traffic**: e-bike and e-scooter riders on the real paths and bike lanes. The screen says which you hit; hit one fast and you spin out.
 - **Look**: a mid-2000s extreme-sports racer. Outlined italic numbers float over the action: place, lap, speed and time, a progress rail with every racer's marker, a drift-charge rail, and callouts for boosts, overtakes and hits. Ghost trails at speed, a beveled title logo, and menus with a course preview.
@@ -41,7 +41,7 @@ The world is baked into three JSON files by scripts in `scripts/`. Rerun them to
 
 - `node scripts/osm.js` writes `src/campus.json` from [OpenStreetMap](https://www.openstreetmap.org/copyright): building footprints with heights, roads and paths (including passages through buildings, which become arches), lawns and other ground, trees, lamp posts, benches, artworks, fountains and towers. © OpenStreetMap contributors, under the ODbL.
 - `node scripts/elevation.js` writes `src/terrain.json`, a 16 m elevation grid from the USGS 3DEP 10 m model through [OpenTopoData](https://www.opentopodata.org/). This is what puts Brookings on its rise above the front steps.
-- `node scripts/route.js` writes `src/route.json`, the race loop: the shortest way along mapped paths through a list of landmarks, kept clear of walls and out of passages too tight for a pack of karts, with each sample's clearance so CPU drivers keep to the middle where it's narrow.
+- `node scripts/route.js` writes `src/route.json`, the race loop: the shortest way along mapped paths through a list of landmarks, smoothed where nothing is in the way, kept clear of walls and out of passages too tight for a pack of karts, with each sample's clearance (which sets the track's width and keeps CPU drivers to the middle where it's narrow) and the shortcuts' ends.
 
 The map area and its projection to meters are in `scripts/geo.js`.
 

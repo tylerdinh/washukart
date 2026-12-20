@@ -9,9 +9,20 @@
  *   x: !Float32Array, z: !Float32Array,
  *   tx: !Float32Array, tz: !Float32Array,
  *   count: number, step: number, length: number,
+ *   shortcuts: !Array<!Shortcut>,
  * }}
  */
 export let Track;
+
+/**
+ * A sanctioned way off the track: a straight run from one route sample to a
+ * later one.
+ * @typedef {{from: number, to: number, ax: number, az: number, bx: number, bz: number}}
+ */
+export let Shortcut;
+
+/** How far either side of a shortcut's line still counts as taking it, in meters. */
+const SHORTCUT_REACH = 6;
 
 /**
  * Samples a closed Catmull-Rom curve through the points at equal spacing.
@@ -65,7 +76,46 @@ export function buildTrack(points, step) {
     tx[i] = dx / len;
     tz[i] = dz / len;
   }
-  return {x, z, tx, tz, count, step: realStep, length: total};
+  return {x, z, tx, tz, count, step: realStep, length: total, shortcuts: []};
+}
+
+/**
+ * Turns shortcuts given as pairs of route sample indices into lines between
+ * those samples.
+ * @param {!Track} track
+ * @param {!Array<!Array<number>>} pairs [from, to] sample indices.
+ * @return {!Array<!Shortcut>}
+ */
+export function shortcutsOf(track, pairs) {
+  return pairs.map(([from, to]) => ({from, to, ax: track.x[from], az: track.z[from], bx: track.x[to], bz: track.z[to]}));
+}
+
+/** Most and least half-width of the track, in meters, and inside passages. */
+const MAX_HALF = 5;
+const MIN_HALF = 2.6;
+const PASSAGE_HALF = 3;
+
+/**
+ * Half the track's width at each sample: as wide as the walls beside the
+ * route allow, narrowing ahead of tight spots and easing out after them.
+ * @param {!Array<number>} clearance Distance from each sample to the nearest
+ *     wall, or 0 where the route runs through a building's passage.
+ * @return {!Float32Array}
+ */
+export function halfWidths(clearance) {
+  const n = clearance.length;
+  const raw = clearance.map((c) => (c === 0 ? PASSAGE_HALF : Math.max(MIN_HALF, Math.min(MAX_HALF, c - 1.2))));
+  const SPAN = 6;
+  const narrowest = raw.map((_, i) => {
+    let m = Infinity;
+    for (let k = -SPAN; k <= SPAN; k++) m = Math.min(m, raw[(i + k + n) % n]);
+    return m;
+  });
+  return Float32Array.from(narrowest, (_, i) => {
+    let sum = 0;
+    for (let k = -SPAN; k <= SPAN; k++) sum += narrowest[(i + k + n) % n];
+    return sum / (SPAN * 2 + 1);
+  });
 }
 
 /**
@@ -80,6 +130,34 @@ function catmullRom(p0, p1, p2, p3, t) {
 }
 
 /**
+ * @param {!Track} track
+ * @param {!Float32Array} half The track's half width at each sample.
+ * @param {number} margin How far beyond the track's edge still counts.
+ * @return {function(number, number): boolean} Whether a point is on the
+ *     track or within margin of its edge.
+ */
+export function nearTrack(track, half, margin) {
+  const CELL = 16;
+  const cells = new Map();
+  for (let i = 0; i < track.count; i++) {
+    const key = `${Math.floor(track.x[i] / CELL)},${Math.floor(track.z[i] / CELL)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key).push(i);
+  }
+  return (x, z) => {
+    const [cx, cz] = [Math.floor(x / CELL), Math.floor(z / CELL)];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (const i of cells.get(`${cx + dx},${cz + dz}`) || []) {
+          if (Math.hypot(track.x[i] - x, track.z[i] - z) < half[i] + margin) return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+
+/**
  * A racer's place along the route.
  * @typedef {{index: number, lap: number}}
  */
@@ -89,8 +167,10 @@ export let Progress;
  * Moves a racer's progress to the route sample nearest it, searching only a
  * little behind and ahead of where it was. A racer far from the route, or
  * one that cut across campus to a point beyond the search, keeps its old
- * progress until it rejoins the course. Passing sample 0 going forward adds
- * a lap; backing over it takes the lap away again.
+ * progress until it rejoins the course. On one of the track's shortcuts,
+ * progress moves along the route as far as the racer has come along the
+ * shortcut. Passing sample 0 going forward adds a lap; backing over it takes
+ * the lap away again.
  * @param {!Track} track
  * @param {!Progress} progress Updated in place.
  * @param {number} x
@@ -101,6 +181,23 @@ export let Progress;
 export function advanceProgress(track, progress, x, z, reach = 30) {
   const BEHIND = 10;
   const AHEAD = 30;
+  for (const cut of track.shortcuts || []) {
+    const span = (cut.to - cut.from + track.count) % track.count;
+    const rel = (progress.index - cut.from + track.count) % track.count;
+    const along = rel <= span ? rel : rel - track.count;
+    if (along < -BEHIND || along > span) continue;
+    const dx = cut.bx - cut.ax;
+    const dz = cut.bz - cut.az;
+    const t = ((x - cut.ax) * dx + (z - cut.az) * dz) / (dx * dx + dz * dz);
+    const off = Math.abs((x - cut.ax) * dz - (z - cut.az) * dx) / Math.hypot(dx, dz);
+    if (t < 0 || t > 1 || off > SHORTCUT_REACH) continue;
+    const ahead = Math.round(t * span) - along;
+    if (ahead <= 0) continue;
+    const next = progress.index + ahead;
+    if (next >= track.count) progress.lap++;
+    progress.index = next % track.count;
+    return off;
+  }
   let best = 0;
   let bestD = Infinity;
   for (let k = -BEHIND; k <= AHEAD; k++) {

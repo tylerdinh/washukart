@@ -1,6 +1,6 @@
 /**
- * @fileoverview Items: paw tokens across the race route hand out one item at
- * a time. An espresso is a boost, a dining tray flies straight ahead and
+ * @fileoverview Items: rows of item boxes across the track hand out one item
+ * at a time. An espresso is a boost, a dining tray flies straight ahead and
  * spins out whoever it hits, and a soda spill left behind does the same to
  * whoever drives through it.
  */
@@ -14,9 +14,8 @@ export const ITEMS = {
   spill: {icon: '🥤', name: 'Soda spill'},
 };
 
-/** Meters between rows of tokens along the route, and offsets across it. */
-const ROW_SPACING = 230;
-const ROW_OFFSETS = [-2.4, -0.8, 0.8, 2.4];
+/** Where the boxes in a row sit across the track, as fractions of its half width. */
+const ROW_OFFSETS = [-0.66, -0.22, 0.22, 0.66];
 const TOKEN_RESPAWN = 3;
 const TRAY_SPEED = 46;
 const TRAY_LIFE = 3.5;
@@ -34,9 +33,10 @@ export class Items {
   /**
    * @param {!THREE.Scene} scene
    * @param {!Object} world
-   * @param {!Object} track The race route.
+   * @param {!Object} track The race route, with its half widths.
+   * @param {!Array<number>} rows Route samples where rows of boxes stand.
    */
-  constructor(scene, world, track) {
+  constructor(scene, world, track, rows) {
     this.scene = scene;
     this.world = world;
     this.group = new THREE.Group();
@@ -46,25 +46,25 @@ export class Items {
     this.spills = [];
     this.time = 0;
 
-    const coin = tokenMaterials();
-    const glow = new THREE.SpriteMaterial({map: glowTexture(), color: '#ffcf5a', blending: THREE.AdditiveBlending,
-      depthWrite: false, opacity: 0.7});
-    const geometry = new THREE.CylinderGeometry(0.75, 0.75, 0.18, 28);
-    const step = Math.round(ROW_SPACING / track.step);
-    for (let i = Math.round(120 / track.step); i < track.count - 20; i += step) {
-      for (const offset of ROW_OFFSETS) {
+    this.boxMaterial = boxMaterial();
+    const glow = new THREE.SpriteMaterial({map: glowTexture(), color: '#ffffff', blending: THREE.AdditiveBlending,
+      depthWrite: false, opacity: 0.55});
+    const geometry = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+    for (const i of rows) {
+      for (const fraction of ROW_OFFSETS) {
+        const offset = fraction * track.half[i];
         const x = track.x[i] - track.tz[i] * offset;
         const z = track.z[i] + track.tx[i] * offset;
         const mesh = new THREE.Group();
-        const disc = new THREE.Mesh(geometry, coin);
-        disc.rotation.x = Math.PI / 2;
-        mesh.add(disc);
+        const box = new THREE.Mesh(geometry, this.boxMaterial);
+        box.rotation.set(0.5, 0, 0.6);
+        mesh.add(box);
         const halo = new THREE.Sprite(glow);
-        halo.scale.setScalar(2.6);
+        halo.scale.setScalar(2.8);
         mesh.add(halo);
-        mesh.position.set(x, world.heightAt(x, z) + 1.1, z);
+        mesh.position.set(x, world.heightAt(x, z) + 1.3, z);
         this.group.add(mesh);
-        this.tokens.push({mesh, disc, x, z, hiddenFor: 0, phase: Math.random() * 6});
+        this.tokens.push({mesh, box, x, z, hiddenFor: 0, phase: Math.random() * 6});
       }
     }
 
@@ -94,14 +94,16 @@ export class Items {
    */
   update(dt, racers, onEvent) {
     this.time += dt;
+    // The boxes shimmer through the colors together.
+    this.boxMaterial.color.setHSL((this.time * 0.15) % 1, 0.75, 0.62);
     for (const t of this.tokens) {
       if (t.hiddenFor > 0) {
         t.hiddenFor -= dt;
         t.mesh.visible = t.hiddenFor <= 0;
         continue;
       }
-      t.disc.rotation.z = this.time * 2.4 + t.phase;
-      t.mesh.position.y = this.world.heightAt(t.x, t.z) + 1.1 + Math.sin(this.time * 2 + t.phase) * 0.15;
+      t.box.rotation.y = this.time * 1.6 + t.phase;
+      t.mesh.position.y = this.world.heightAt(t.x, t.z) + 1.3 + Math.sin(this.time * 2 + t.phase) * 0.15;
       for (const [place, r] of racers.entries()) {
         if (r.item || r.finishTime != null) continue;
         if (Math.hypot(r.kart.x - t.x, r.kart.z - t.z) > 1.9) continue;
@@ -204,30 +206,30 @@ function roll(place) {
   return 'espresso';
 }
 
-/** @return {!Array<!THREE.Material>} A gold-rimmed token with a paw print on each face. */
-function tokenMaterials() {
+/** @return {!THREE.MeshPhongMaterial} A glassy item box with a white paw print on every face. */
+function boxMaterial() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#e5b432';
+  const fill = g.createRadialGradient(64, 64, 10, 64, 64, 90);
+  fill.addColorStop(0, 'rgba(255,255,255,0.35)');
+  fill.addColorStop(1, 'rgba(255,255,255,0.7)');
+  g.fillStyle = fill;
   g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#c8102e';
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 8;
+  g.strokeRect(4, 4, 120, 120);
+  g.fillStyle = '#ffffff';
   g.beginPath();
-  g.arc(64, 64, 54, 0, Math.PI * 2);
+  g.ellipse(64, 76, 19, 16, 0, 0, Math.PI * 2);
   g.fill();
-  g.fillStyle = '#fff';
-  g.beginPath();
-  g.ellipse(64, 78, 20, 17, 0, 0, Math.PI * 2);
-  g.fill();
-  for (const [x, y, r] of [[38, 52, 9], [53, 38, 9.5], [75, 38, 9.5], [90, 52, 9]]) {
+  for (const [x, y, r] of [[40, 52, 8.5], [54, 38, 9], [74, 38, 9], [88, 52, 8.5]]) {
     g.beginPath();
     g.ellipse(x, y, r * 0.85, r, 0, 0, Math.PI * 2);
     g.fill();
   }
   const face = new THREE.CanvasTexture(c);
   face.colorSpace = THREE.SRGBColorSpace;
-  const shiny = {shininess: 100, specular: '#ffffff'};
-  const rim = new THREE.MeshPhongMaterial({color: '#e5b432', ...shiny});
-  const side = new THREE.MeshPhongMaterial({map: face, ...shiny});
-  return [rim, side, side];
+  return new THREE.MeshPhongMaterial({map: face, transparent: true, opacity: 0.85, shininess: 120,
+    specular: '#ffffff', emissive: '#333333'});
 }

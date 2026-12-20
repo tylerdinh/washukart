@@ -18,6 +18,9 @@ const GRIP = 10;
 const RADIUS = 1.1;
 const GRAVITY = 22;
 const HOP_SPEED = 3.6;
+/** How fast the ground must be lifting a kart as it leaves it to count as a jump. */
+const JUMP_SPEED = 3;
+const JUMP_BOOST = 0.7;
 /** Seconds of drifting to reach each mini-turbo tier, and each tier's boost. */
 export const DRIFT_TIERS = [0.7, 1.45, 2.3];
 const DRIFT_BOOSTS = [0.55, 0.95, 1.5];
@@ -69,6 +72,8 @@ export class Kart {
     this.y = 0;
     this.vy = 0;
     this.grounded = false;
+    /** Whether the kart is in the air off a jump, and earns a boost when it lands. */
+    this.launched = false;
     /** Ground height under the kart last step, or NaN before the first. */
     this.lastGround = NaN;
     this.pitch = 0;
@@ -95,7 +100,8 @@ export class Kart {
     this.surface = Surface.ROAD;
     /**
      * What happened this step, for sound, camera and HUD: hop, land, drift,
-     * tier, turbo1 to turbo3 (a drift boost of that tier), boost, bonk, spin.
+     * tier, turbo1 to turbo3 (a drift boost of that tier), boost, bonk, spin,
+     * trick (landing a jump).
      */
     this.events = [];
     /** @type {?Object} Particles to emit into, if any. */
@@ -145,7 +151,8 @@ export class Kart {
    */
   reset(x, z, heading) {
     Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0, driftWindow: 0,
-      boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, lastGround: NaN, driftAngle: 0});
+      boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, launched: false, lastGround: NaN,
+      driftAngle: 0});
   }
 
   /** Starts a boost lasting at least the given time. */
@@ -375,11 +382,17 @@ export class Kart {
         }
         if (this.hopping) this.driftWindow = DRIFT_WINDOW;
         this.hopping = false;
+        if (this.launched && this.spinTime <= 0) {
+          this.events.push('trick');
+          this.boost(JUMP_BOOST);
+        }
+        this.launched = false;
       }
       this.y = ground;
       this.vy = followSpeed;
       this.grounded = true;
     } else {
+      if (this.grounded && this.vy > JUMP_SPEED) this.launched = true;
       this.grounded = false;
     }
     const cos = Math.cos(this.heading);

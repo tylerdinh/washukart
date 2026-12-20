@@ -48,6 +48,7 @@ const ASPHALT = '#5a5d63';
  *   ground: !HTMLCanvasElement,
  *   pxPerM: number,
  *   heightAt: function(number, number): number,
+ *   groundAt: function(number, number): number,
  *   slope: function(number, number, number, number): number,
  *   normalAt: function(number, number): !THREE.Vector3,
  *   layOn: function(!Array<!Array<!Array<number>>>, number, boolean=): !THREE.BufferGeometry,
@@ -56,6 +57,10 @@ const ASPHALT = '#5a5d63';
  *   collide: function(!Object, number): ?{nx: number, nz: number},
  *   blocked: function(number, number, number): boolean,
  *   placeAt: function(number, number): string,
+ *   addBarrier: function(number, number, number, number),
+ *   addRamp: function(function(number, number): number),
+ *   paveCourse: function(!Array<!Array<!Array<number>>>, number),
+ *   setCourse: function(boolean),
  * }}
  */
 export let World;
@@ -65,15 +70,34 @@ export let World;
  * @param {!Object} campus Parsed src/campus.json.
  * @param {!Terrain} terrain
  * @param {number} maxTexture The renderer's largest texture size.
+ * @param {function(number, number): boolean=} keepClear Where no trees,
+ *     lamps, benches or statues may stand, such as on the race track.
  * @return {!World}
  */
-export function buildWorld(campus, terrain, maxTexture) {
-  campus = {...campus, ways: [...campus.ways, ...pathLinks(campus.ways, campus.bounds)]};
+export function buildWorld(campus, terrain, maxTexture, keepClear = () => false) {
+  const clear = (flat) => flat.filter((v, i) => !keepClear(flat[i - i % 2], flat[i - i % 2 + 1]));
+  campus = {
+    ...campus,
+    ways: [...campus.ways, ...pathLinks(campus.ways, campus.bounds)],
+    trees: clear(campus.trees),
+    lamps: clear(campus.lamps),
+    benches: clear(campus.benches),
+    features: campus.features.filter((f) => !f.at || !keepClear(...f.at)),
+  };
   const [minX, minZ, maxX, maxZ] = campus.bounds;
   const grids = groundGrids(campus.bounds, (x, z) => terrain.heightAt(x, z));
   const inside = (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
   // Everything stands on the ground as drawn, so nothing sinks into it or floats over it.
-  const heightAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
+  const groundAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
+  // The race course's barriers, ramps and track surface count only while it's out.
+  let courseOn = false;
+  const barriers = new SegmentGrid(minX, minZ, maxX - minX, maxZ - minZ);
+  const ramps = [];
+  const heightAt = (x, z) => {
+    let y = groundAt(x, z);
+    if (courseOn) for (const ramp of ramps) y += ramp(x, z);
+    return y;
+  };
   const width = maxX - minX;
   const depth = maxZ - minZ;
   const scale = Math.min(PX_PER_M, maxTexture / Math.max(width, depth));
@@ -93,6 +117,7 @@ export function buildWorld(campus, terrain, maxTexture) {
     return flatGeometry(pos, uv, normal);
   };
   const surface = paintSurface(campus);
+  const course = new Uint8Array(surface.data.length).fill(NO_SURFACE);
 
   group.add(buildBuildings(campus.buildings, passages, segments, heightAt, rng));
   group.add(...treeMeshes(campus.trees, segments, heightAt, rng));
@@ -109,6 +134,8 @@ export function buildWorld(campus, terrain, maxTexture) {
     ground,
     pxPerM: 1,
     heightAt,
+    /** @return {number} The ground's height, ignoring the race course's ramps. */
+    groundAt,
     /** @return {number} The ground's rise per meter in a unit direction. */
     slope(x, z, dx, dz) {
       return (heightAt(x + dx, z + dz) - heightAt(x - dx, z - dz)) / 2;
@@ -127,10 +154,37 @@ export function buildWorld(campus, terrain, maxTexture) {
       const px = Math.floor(x - minX);
       const pz = Math.floor(z - minZ);
       if (px < 0 || pz < 0 || px >= surface.width || pz >= surface.height) return Surface.ROUGH;
-      return surface.data[pz * surface.width + px];
+      const i = pz * surface.width + px;
+      return courseOn && course[i] !== NO_SURFACE ? course[i] : surface.data[i];
     },
     collide(body, radius) {
-      return segments.collide(body, radius, campus.bounds);
+      const hit = segments.collide(body, radius, campus.bounds);
+      return (courseOn && barriers.collide(body, radius, campus.bounds)) || hit;
+    },
+    /** Adds a race-course barrier from (ax, az) to (bx, bz). */
+    addBarrier(ax, az, bx, bz) {
+      barriers.add(ax, az, bx, bz);
+    },
+    /** Adds a race-course ramp: a function giving its height above the ground at (x, z). */
+    addRamp(ramp) {
+      ramps.push(ramp);
+    },
+    /** Gives the race course's convex polygons, corners [x, z, ...], a surface. */
+    paveCourse(polys, kind) {
+      const g = surface.canvas.getContext('2d', {willReadFrequently: true});
+      g.setTransform(1, 0, 0, 1, -minX, -minZ);
+      g.clearRect(minX, minZ, surface.width, surface.height);
+      g.fillStyle = '#fff';
+      for (const poly of polys) fillRing(g, poly.flatMap(([x, z]) => [x, z]));
+      const alpha = g.getImageData(0, 0, surface.width, surface.height).data;
+      // Stairs stay stairs, whatever runs over them.
+      for (let i = 0; i < course.length; i++) {
+        if (alpha[i * 4 + 3] > 127 && surface.data[i] !== Surface.STEPS) course[i] = kind;
+      }
+    },
+    /** Turns the race course's barriers, ramps and surface on or off. */
+    setCourse(on) {
+      courseOn = on;
     },
     /** @return {boolean} Whether a circle at (x, z) overlaps a wall or tree. */
     blocked(x, z, radius) {
@@ -230,9 +284,12 @@ function mottle(g, [minX, minZ, maxX, maxZ]) {
   }
 }
 
+/** Marks the race course's surface map where the course doesn't change the surface. */
+const NO_SURFACE = 255;
+
 /**
  * Paints the driving surface at one pixel per meter and reads it back.
- * @return {{data: !Uint8Array, width: number, height: number}}
+ * @return {{data: !Uint8Array, width: number, height: number, canvas: !HTMLCanvasElement}}
  */
 function paintSurface(campus) {
   const [minX, minZ, maxX, maxZ] = campus.bounds;
@@ -258,7 +315,7 @@ function paintSurface(campus) {
   const rgba = g.getImageData(0, 0, canvas.width, canvas.height).data;
   const data = new Uint8Array(canvas.width * canvas.height);
   for (let i = 0; i < data.length; i++) data[i] = Math.round(rgba[i * 4] / 50);
-  return {data, width: canvas.width, height: canvas.height};
+  return {data, width: canvas.width, height: canvas.height, canvas};
 }
 
 /** Ground mesh cell size on campus and beyond it, in meters. */

@@ -7,14 +7,14 @@ import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
 import {isMuted, play, setEngine, setScreech, startAudio, toggleMute} from './audio.js';
-import {buildCourse} from './course.js';
+import {Course} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {CHARACTERS, DRIFT_TIERS, Kart, SPARK_COLORS} from './kart.js';
 import {duckMusic, playMusic, setMusicTempo} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
-import {advanceProgress, buildTrack, formatTime, ordinal, standings} from './race.js';
+import {advanceProgress, buildTrack, formatTime, halfWidths, nearTrack, ordinal, shortcutsOf, standings} from './race.js';
 import {Terrain} from './terrain.js';
 import {Traffic} from './traffic.js';
 import {buildSky, buildWorld} from './world.js';
@@ -24,7 +24,7 @@ const RENDER_HEIGHT = 480;
 const HAZE = '#d3e3ea';
 const SUN_DIRECTION = new THREE.Vector3(0.45, 0.55, 0.7);
 const STEP = 1 / 120;
-const LAPS = 2;
+const LAPS = 3;
 const COUNTDOWN = 3;
 /** CPU top speeds relative to the player's, and their lanes across the route. */
 const CPU_SKILL = [0.98, 0.96, 0.94, 0.92];
@@ -33,7 +33,8 @@ const CPU_LANES = [-1.3, 1.3, -0.6, 0.6];
 const GRID_SLOTS = [3, 0, 1, 2, 4];
 /** In front of Brookings Hall, facing west through its arch. */
 const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
-const BEST_KEY = 'washukart.best';
+// Named for the course, so a best time on an earlier layout doesn't carry over.
+const BEST_KEY = 'washukart.best.loop3';
 
 const $ = (id) => document.getElementById(id);
 const canvas = /** @type {!HTMLCanvasElement} */ ($('scene'));
@@ -131,15 +132,17 @@ async function load() {
   ]);
   // The start banner is lettered in the HUD face, so it must be loaded first.
   await document.fonts.load('italic 800 72px "Barlow Condensed"').catch(() => {});
-  const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize);
-  state.world = world;
-  scene.add(world.group);
   state.route = buildTrack(route.points, route.step);
   state.route.clearance = route.clearance;
-  state.course = buildCourse(state.route, world);
-  state.course.visible = false;
-  scene.add(state.course);
-  state.items = new Items(scene, world, state.route);
+  state.route.shortcuts = shortcutsOf(state.route, route.shortcuts || []);
+  // Nothing stands on the track or between it and its barriers.
+  const keepClear = nearTrack(state.route, halfWidths(route.clearance), 2.4);
+  const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear);
+  state.world = world;
+  scene.add(world.group);
+  state.course = new Course(state.route, world);
+  scene.add(state.course.group);
+  state.items = new Items(scene, world, state.route, state.course.itemRows);
   state.items.group.visible = false;
   state.traffic = new Traffic(scene, world, campus.ways);
 
@@ -235,7 +238,7 @@ function enter(mode) {
 function startFree() {
   enter('free');
   for (const r of state.racers) r.kart.mesh.visible = r.isPlayer;
-  state.course.visible = false;
+  state.course.show(false);
   state.items.group.visible = false;
   state.player.item = null;
   placeAtSpawn();
@@ -261,7 +264,7 @@ function startRace() {
     Object.assign(r, {progress: {index, lap: -1}, item: null, finishTime: null, offCourse: 0});
     if (r.driver) r.driver.stuckTime = 0;
   });
-  state.course.visible = true;
+  state.course.show(true);
   state.items.group.visible = true;
   state.items.reset();
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
@@ -368,6 +371,7 @@ function step(controls) {
       if (r.isPlayer && r.progress.lap > lap && lap >= 0 && r.progress.lap <= LAPS) completeLap();
       if (r.progress.lap >= LAPS && r.finishTime == null) finish(r);
     }
+    state.course.update(STEP, active);
     state.items.update(STEP, order, (event, r) => {
       if (!r.isPlayer) return;
       if (event === 'pickup') {
@@ -407,6 +411,8 @@ function playerEvents(events) {
     } else if (e === 'boost') {
       play(e);
       sparkle(state.player.kart);
+    } else if (e === 'trick') {
+      pill('Jump boost');
     } else if (e.startsWith('turbo')) {
       const tier = Number(e.slice(5));
       pill(['Drift boost', 'Big drift boost', 'Max drift boost'][tier - 1], SPARK_COLORS[tier - 1]);
