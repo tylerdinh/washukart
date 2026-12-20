@@ -1,0 +1,89 @@
+/**
+ * @fileoverview CPU drivers: they steer for a point a little way along the
+ * race route, keep to their own line across it, ease off for sharp turns,
+ * use items when they help, and get put back on course if they're stuck.
+ */
+
+import {covered} from './race.js';
+
+/** How the AI's top speed bends toward the player's distance, per meter of gap. */
+const CATCH_UP = 1 / 160;
+
+export class Driver {
+  /**
+   * @param {!Object} racer The racer this drives: {kart, progress, item}.
+   * @param {!Object} track The race route, from buildTrack.
+   * @param {number} skill Top speed relative to the player's, around 1.
+   * @param {number} lane Preferred offset from the route's middle, meters.
+   */
+  constructor(racer, track, skill, lane) {
+    this.racer = racer;
+    this.track = track;
+    this.skill = skill;
+    this.lane = lane;
+    this.stuckTime = 0;
+    this.itemTimer = 2 + Math.random() * 4;
+    this.wobble = Math.random() * 10;
+  }
+
+  /**
+   * Chooses this step's controls.
+   * @param {number} dt
+   * @param {!Object} player The player's racer.
+   * @param {!Array<!Object>} racers Everyone, for item decisions.
+   * @param {number} distance How far the kart is from the route.
+   * @return {{controls: {throttle: number, steer: number, drift: boolean}, useItem: boolean, respawn: boolean}}
+   */
+  think(dt, player, racers, distance) {
+    const {kart, progress} = this.racer;
+    const t = this.track;
+    this.wobble += dt * 0.4;
+
+    const gap = covered(player.progress, t) - covered(progress, t);
+    kart.power = this.skill * (1 + Math.max(-0.1, Math.min(0.12, gap * CATCH_UP)));
+
+    const ahead = Math.round((6 + kart.speed * 0.5) / t.step);
+    const i = (progress.index + ahead) % t.count;
+    // Each driver drifts slowly around its own lane, so the pack spreads out,
+    // closing to the middle where the route passes close to a wall.
+    const room = t.clearance ? Math.min(1, Math.max(0, (t.clearance[i] - 2.6) / 2)) : 1;
+    const offset = this.lane * (0.6 + 0.4 * Math.sin(this.wobble)) * room;
+    const tx = t.x[i] + t.tz[i] * -offset;
+    const tz = t.z[i] + t.tx[i] * offset;
+    const want = Math.atan2(tz - kart.z, tx - kart.x);
+    let diff = want - kart.heading;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+    // Steering left lowers the heading (see Kart.update), hence the minus.
+    const steer = Math.max(-1, Math.min(1, -diff * 2.4));
+    let throttle = 1;
+    if (Math.abs(diff) > 0.55 && kart.speed > 14) throttle = 0;
+    if (Math.abs(diff) > 1.0 && kart.speed > 8) throttle = -0.6;
+
+    this.stuckTime = kart.speed < 1.5 ? this.stuckTime + dt : 0;
+    const respawn = this.stuckTime > 1.6 || distance > 28;
+    if (respawn) this.stuckTime = 0;
+
+    return {controls: {throttle, steer, drift: false}, useItem: this.wantsItem(dt, racers, diff), respawn};
+  }
+
+  /** Decides whether to use the item it holds now. */
+  wantsItem(dt, racers, diff) {
+    const {item, kart} = this.racer;
+    if (!item) return false;
+    this.itemTimer -= dt;
+    if (item === 'espresso') return Math.abs(diff) < 0.15 && this.itemTimer < 0;
+    const fx = Math.cos(kart.heading);
+    const fz = Math.sin(kart.heading);
+    for (const other of racers) {
+      if (other === this.racer) continue;
+      const dx = other.kart.x - kart.x;
+      const dz = other.kart.z - kart.z;
+      const d = Math.hypot(dx, dz);
+      const along = (dx * fx + dz * fz) / (d || 1);
+      if (item === 'tray' && d < 35 && along > 0.95) return true;
+      if (item === 'spill' && d < 14 && along < -0.6) return true;
+    }
+    return this.itemTimer < -8;
+  }
+}

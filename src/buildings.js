@@ -160,30 +160,55 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
  */
 function walk(ring, passages, fn) {
   const n = ring.length / 2;
-  let u = 0;
+  const starts = [];
+  let perimeter = 0;
+  for (let i = 0; i < n; i++) {
+    starts.push(perimeter);
+    perimeter += Math.hypot(ring[((i + 1) % n) * 2] - ring[i * 2], ring[((i + 1) % n) * 2 + 1] - ring[i * 2 + 1]);
+  }
+  // Arches as intervals of distance around the outline, so one can span a
+  // corner: mapped passages often end exactly on one.
+  const arches = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = [ring[i * 2], ring[i * 2 + 1]];
+    const [bx, bz] = [ring[((i + 1) % n) * 2], ring[((i + 1) % n) * 2 + 1]];
+    const len = Math.hypot(bx - ax, bz - az);
+    for (const p of passages) {
+      for (const t of crossings(p.p, ax, az, bx, bz)) {
+        const at = starts[i] + t * len;
+        if (!arches.some((a) => Math.abs(a - at) < 1)) arches.push(at);
+      }
+    }
+  }
+  const inArch = (d) => arches.some((a) => {
+    const gap = Math.abs(d - a);
+    return Math.min(gap, perimeter - gap) < ARCH_HALF;
+  });
+
   for (let i = 0; i < n; i++) {
     const ax = ring[i * 2];
     const az = ring[i * 2 + 1];
     const bx = ring[((i + 1) % n) * 2];
     const bz = ring[((i + 1) % n) * 2 + 1];
     const len = Math.hypot(bx - ax, bz - az);
-    const arches = passages.flatMap((p) => crossings(p.p, ax, az, bx, bz)).sort((p, q) => p - q);
-    const spans = [];
-    let from = 0;
-    for (const t of arches) {
-      const at = t * len;
-      const a0 = Math.max(at - ARCH_HALF, from);
-      const a1 = Math.min(at + ARCH_HALF, len);
-      if (a0 > from) spans.push([from, a0, false]);
-      if (a1 > a0) spans.push([a0, a1, true]);
-      from = Math.max(from, a1);
+    if (!len) continue;
+    // Split the edge wherever it enters or leaves an arch.
+    const cuts = [0, len];
+    for (const a of arches) {
+      for (const edge of [a - ARCH_HALF, a + ARCH_HALF]) {
+        for (const wrapped of [edge, edge - perimeter, edge + perimeter]) {
+          const local = wrapped - starts[i];
+          if (local > 0 && local < len) cuts.push(local);
+        }
+      }
     }
-    if (from < len) spans.push([from, len, false]);
-    for (const [s0, s1, arched] of spans) {
+    cuts.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const [s0, s1] = [cuts[k], cuts[k + 1]];
+      if (s1 - s0 < 1e-3) continue;
       fn(ax + (bx - ax) * s0 / len, az + (bz - az) * s0 / len, ax + (bx - ax) * s1 / len,
-          az + (bz - az) * s1 / len, s0, s1, arched, u);
+          az + (bz - az) * s1 / len, s0, s1, inArch(starts[i] + (s0 + s1) / 2), starts[i]);
     }
-    u += len;
   }
 }
 
@@ -405,5 +430,7 @@ function segmentIntersection(ax, az, bx, bz, cx, cz, dx, dz) {
   if (Math.abs(denom) < 1e-9) return null;
   const t = ((cx - ax) * sz - (cz - az) * sx) / denom;
   const u = ((cx - ax) * rz - (cz - az) * rx) / denom;
-  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+  // A little slack, so a line through a corner still meets one of its edges.
+  const e = 1e-6;
+  return t >= -e && t <= 1 + e && u >= -e && u <= 1 + e ? Math.min(1, Math.max(0, t)) : null;
 }

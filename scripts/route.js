@@ -66,6 +66,9 @@ const node = (x, z) => {
 for (const w of campus.ways) {
   // Wide roads are quicker for karts, so they cost less per meter.
   const cost = w.w >= 8 ? 0.75 : w.t === 'steps' ? 1.6 : 1;
+  // Short passages are too tight for a pack of karts; Brookings's arch is long.
+  const passageLength = w.passage ? Math.hypot(w.p.at(-2) - w.p[0], w.p.at(-1) - w.p[1]) : 0;
+  const squeeze = w.passage && passageLength < 10 ? 25 : 1;
   for (let i = 0; i + 3 < w.p.length; i += 2) {
     // Split long segments so paths that end beside a road can link to it.
     const [ax, az, bx, bz] = w.p.slice(i, i + 4);
@@ -77,8 +80,8 @@ for (const w of campus.ways) {
       // Indoor corridors are mapped too; only real passages go through walls.
       const mid = w.passage ? Infinity : wallDistance((a.x + b.x) / 2, (a.z + b.z) / 2);
       const blocked = mid === 0;
-      const hug = mid < 3.5 ? 4 : 1;
-      const len = Math.hypot(b.x - a.x, b.z - a.z) * cost * hug;
+      const hug = mid < 4.5 ? 6 : 1;
+      const len = Math.hypot(b.x - a.x, b.z - a.z) * cost * hug * squeeze;
       if (!blocked) {
         a.edges.push([b, len]);
         b.edges.push([a, len]);
@@ -229,15 +232,19 @@ for (const p of route) {
 
 const trackShape = buildTrack(route, 2);
 let tight = 0;
+const clearance = [];
 for (let i = 0; i < trackShape.count; i++) {
   const x = trackShape.x[i];
   const z = trackShape.z[i];
-  if (nearPassage(x, z)) continue;
   const d = wallDistance(x, z);
+  clearance.push(Math.round(Math.min(d, 9) * 10) / 10);
+  if (nearPassage(x, z)) continue;
   if (d < CLEARANCE) {
     tight++;
     console.error(`Tight at s=${Math.round(i * trackShape.step)}: (${x.toFixed(1)}, ${z.toFixed(1)}) ${d.toFixed(1)} m`);
   }
 }
-writeFileSync(new URL('../src/route.json', import.meta.url), JSON.stringify({points: route}));
+// Clearance per sample of the route as the game samples it (buildTrack at 2 m),
+// so CPU drivers keep to the middle where walls are close.
+writeFileSync(new URL('../src/route.json', import.meta.url), JSON.stringify({points: route, step: 2, clearance}));
 console.log(`${route.length} points, ${Math.round(trackShape.length)} m, ${tight} tight samples`);
