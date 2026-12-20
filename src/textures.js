@@ -137,6 +137,54 @@ export function granitePlainTexture() {
   return toTexture(c);
 }
 
+/**
+ * Olin Library's upper floors: granite with a tall, narrow window in a plain
+ * limestone frame, one per tile. Modernist where its neighbors are Gothic.
+ * @return {!THREE.CanvasTexture}
+ */
+export function modernSlotTexture() {
+  const rng = mulberry32(13);
+  const [c, g] = canvas2d(128, 256);
+  g.fillStyle = '#cdb2a1';
+  g.fillRect(0, 0, 128, 256);
+  // Smooth-cut panels rather than rough courses: two per story.
+  for (let y = 0; y < 256; y += 128) {
+    g.fillStyle = vary('#b78676', 0.04, rng);
+    g.fillRect(1, y + 1, 126, 126);
+  }
+  speckle(g, 128, 256, 1800, rng, 'rgba(255,240,230,0.1)', 'rgba(70,30,20,0.1)');
+  g.fillStyle = '#e6dcc8';
+  g.fillRect(40, 26, 48, 204);
+  const glass = g.createLinearGradient(0, 32, 0, 224);
+  glass.addColorStop(0, '#8aa6c2');
+  glass.addColorStop(1, '#22303f');
+  g.fillStyle = glass;
+  g.fillRect(48, 34, 32, 188);
+  return toTexture(c);
+}
+
+/**
+ * A line of carved lettering on limestone.
+ * @param {string} text
+ * @return {!THREE.CanvasTexture}
+ */
+export function carvedSignTexture(text) {
+  const [c, g] = canvas2d(1024, 64);
+  g.fillStyle = '#e3d8c3';
+  g.fillRect(0, 0, 1024, 64);
+  g.font = '600 44px Georgia, serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(255,255,255,0.6)';
+  g.fillText(text, 513, 35);
+  g.fillStyle = '#6f6656';
+  g.fillText(text, 512, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 /** Brick in running bond, at about real scale. */
 function brickwork(g, size, brick, rng) {
   g.fillStyle = '#d2c7b8';

@@ -7,8 +7,9 @@
 
 import * as THREE from 'three';
 import {
-  brickPlainTexture, brickWindowTexture, flatRoofTexture, glassWallTexture, granitePlainTexture,
-  graniteWindowTexture, limestoneTexture, limestoneWindowTexture, roofTexture, steelPanelTexture,
+  brickPlainTexture, brickWindowTexture, carvedSignTexture, flatRoofTexture, glassWallTexture,
+  granitePlainTexture, graniteWindowTexture, limestoneTexture, limestoneWindowTexture, modernSlotTexture,
+  roofTexture, steelPanelTexture,
 } from './textures.js';
 
 /** Half the width of an arch cut where a path passes through a building. */
@@ -96,14 +97,19 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     granite: new Bin(), brickRed: new Bin(), brickTan: new Bin(), brickWhite: new Bin(),
     granitePlain: new Bin(), brickRedPlain: new Bin(), brickTanPlain: new Bin(), brickWhitePlain: new Bin(),
     trim: new Bin(), flat: new Bin(), slate: new Bin(), shingle: new Bin(),
-    steel: new Bin(), glass: new Bin(), limestone: new Bin(),
+    steel: new Bin(), glass: new Bin(), limestone: new Bin(), slots: new Bin(), soffit: new Bin(),
   };
+  const extras = new THREE.Group();
   const merlons = [];
   const pinnacles = [];
   const white = new THREE.Color(1, 1, 1);
 
   for (const b of buildings) {
     const ring = ccw(b.p);
+    if (b.n === 'Olin Library') {
+      olinLibrary(ring, heightAt, walls, bins, extras);
+      continue;
+    }
     const tiny = b.h < 5;
     const modern = MODERN[b.n];
     const campus = !tiny && !modern && (CAMPUS_KINDS.has(b.k) || Boolean(b.n));
@@ -196,6 +202,9 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     glass: new THREE.MeshPhongMaterial({map: glassWallTexture(), vertexColors: true, side: THREE.DoubleSide,
       shininess: 120, specular: '#cfe6ff'}),
     limestone: lambert(limestoneWindowTexture()),
+    slots: lambert(modernSlotTexture()),
+    // Shaded evenly: lit from below, it would pick up the lawn's green.
+    soffit: new THREE.MeshBasicMaterial({map: limestone, vertexColors: true, color: '#b9b0a0', side: THREE.DoubleSide}),
   };
   for (const [name, bin] of Object.entries(bins)) {
     const mesh = bin.mesh(materials[name]);
@@ -204,6 +213,7 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
   if (merlons.length) group.add(merlonMesh(merlons, limestone));
   if (pinnacles.length) group.add(pinnacleMesh(pinnacles, limestone));
   group.add(turrets(BROOKINGS_TOWER, heightAt, materials.granite, limestone));
+  group.add(extras);
   return group;
 }
 
@@ -269,6 +279,129 @@ function walk(ring, passages, fn) {
           az + (bz - az) * s1 / len, s0, s1, inArch(starts[i] + (s0 + s1) / 2), starts[i], len);
     }
   }
+}
+
+/** Olin Library's proportions, in meters. */
+const OLIN = {
+  /** The glass ground story, and how far it sits back behind the piers. */
+  ground: 5, recess: 4.3,
+  /** Height of the roof above the average ground, and of the limestone fascia. */
+  height: 15, fascia: 1.2,
+  /** The screened glass top floor on the east and west sides. */
+  screen: 4.2,
+  pierSpacing: 7, finSpacing: 1.2,
+};
+
+/**
+ * Adds a box's four sides to a bin, centered at (x, z), turned to an angle.
+ * @param {number} hw Half width along the angle.
+ * @param {number} hd Half depth across it.
+ */
+function box(bin, x, z, y0, y1, hw, hd, angle, color, tile = 2) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const pts = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [x + u * c - v * s, z + u * s + v * c]);
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[(i + 1) % 4];
+    const len = Math.hypot(bx - ax, bz - az) / tile;
+    bin.quad([ax, y0, az, 0, y0 / tile], [bx, y0, bz, len, y0 / tile], [bx, y1, bz, len, y1 / tile],
+        [ax, y1, az, 0, y1 / tile], color);
+  }
+}
+
+/**
+ * John M. Olin Library: a 1962 modernist block in red granite and limestone.
+ * A recessed glass ground story sits behind a line of granite piers (its
+ * enclosed arcade), the granite floors above cantilever over it, the top
+ * floor's east and west sides are glass behind limestone fins, and a plain
+ * limestone fascia caps a flat roof. The main entrance faces south.
+ */
+function olinLibrary(ring, heightAt, walls, bins, extras) {
+  const white = new THREE.Color(1, 1, 1);
+  const grounds = [];
+  for (let i = 0; i < ring.length; i += 2) grounds.push(heightAt(ring[i], ring[i + 1]));
+  const base = Math.min(...grounds) - 0.5;
+  const average = grounds.reduce((a, g) => a + g, 0) / grounds.length;
+  const soffit = average + OLIN.ground;
+  const top = average + OLIN.height;
+  const fasciaBottom = top - OLIN.fascia;
+  const screenBottom = fasciaBottom - OLIN.screen;
+  const n = ring.length / 2;
+
+  // The glass ground story, set back behind the arcade. Its line is the wall
+  // karts bump into; the piers stand free in front of it.
+  const inner = offsetRing(ring, OLIN.recess);
+  for (let i = 0; i < n; i++) {
+    const [ax, az, bx, bz] = [inner[i * 2], inner[i * 2 + 1], inner[((i + 1) % n) * 2], inner[((i + 1) % n) * 2 + 1]];
+    const len = Math.hypot(bx - ax, bz - az);
+    bins.glass.quad([ax, base, az, 0, 0], [bx, base, bz, len / 3.5, 0], [bx, soffit, bz, len / 3.5, (soffit - base) / 5],
+        [ax, soffit, az, 0, (soffit - base) / 5], white);
+    walls.add(ax, az, bx, bz);
+  }
+  // The arcade's limestone ceiling.
+  flatRoof(ring, soffit, bins.soffit);
+
+  let south = null;
+  for (let i = 0; i < n; i++) {
+    const [ax, az, bx, bz] = [ring[i * 2], ring[i * 2 + 1], ring[((i + 1) % n) * 2], ring[((i + 1) % n) * 2 + 1]];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 0.5) continue;
+    const ux = (bx - ax) / len;
+    const uz = (bz - az) / len;
+    // Outward is to the right of travel for this winding.
+    const ox = -uz;
+    const oz = ux;
+    const angle = Math.atan2(uz, ux);
+
+    const piers = Math.round(len / OLIN.pierSpacing);
+    for (let k = 0; k < piers; k++) {
+      const t = (k + 0.5) / piers * len;
+      const px = ax + ux * t - ox * 0.7;
+      const pz = az + uz * t - oz * 0.7;
+      box(bins.granitePlain, px, pz, base, soffit, 0.55, 0.55, angle, white);
+      walls.addPoint(px, pz, 0.8);
+    }
+
+    const sideways = Math.abs(ox) > 0.7;
+    const slotsTop = sideways ? screenBottom : fasciaBottom;
+    const bays = Math.max(1, Math.round(len / 2.2));
+    const floors = Math.max(1, Math.round((slotsTop - soffit) / 3.6));
+    bins.slots.quad([ax, soffit, az, 0, 0], [bx, soffit, bz, bays, 0], [bx, slotsTop, bz, bays, floors],
+        [ax, slotsTop, az, 0, floors], white);
+    if (sideways) {
+      bins.glass.quad([ax, screenBottom, az, 0, 0], [bx, screenBottom, bz, len / 3.5, 0],
+          [bx, fasciaBottom, bz, len / 3.5, 0.8], [ax, fasciaBottom, az, 0, 0.8], white);
+      const fins = Math.floor(len / OLIN.finSpacing);
+      for (let k = 1; k < fins; k++) {
+        const t = k / fins * len;
+        box(bins.trim, ax + ux * t + ox * 0.45, az + uz * t + oz * 0.45, screenBottom, fasciaBottom, 0.12, 0.45, angle, white);
+      }
+    }
+    // The fascia stands a little proud of the wall.
+    const fx = ox * 0.25;
+    const fz = oz * 0.25;
+    bins.trim.quad([ax + fx, fasciaBottom, az + fz, 0, 0], [bx + fx, fasciaBottom, bz + fz, len / 3.2, 0],
+        [bx + fx, top, bz + fz, len / 3.2, 0.4], [ax + fx, top, az + fz, 0, 0.4], white);
+    if (oz > 0.7 && (!south || len > south.len)) south = {ax, az, ux, uz, ox, oz, len, angle};
+  }
+  flatRoof(offsetRing(ring, -0.25), top, bins.flat);
+
+  if (!south) return;
+  // The south entrance: a cantilevered limestone canopy, with the name
+  // lettered on the fascia above it.
+  const mx = south.ax + south.ux * south.len / 2;
+  const mz = south.az + south.uz * south.len / 2;
+  box(bins.trim, mx + south.ox * 1.2, mz + south.oz * 1.2, soffit - 0.6, soffit - 0.2, 6, 2.2, south.angle, white);
+  bins.trim.quad([mx - south.ux * 6 + south.ox * 3.4, soffit - 0.2, mz - south.uz * 6 + south.oz * 3.4, 0, 0],
+      [mx + south.ux * 6 + south.ox * 3.4, soffit - 0.2, mz + south.uz * 6 + south.oz * 3.4, 4, 0],
+      [mx + south.ux * 6 - south.ox * 1, soffit - 0.2, mz + south.uz * 6 - south.oz * 1, 4, 1.5],
+      [mx - south.ux * 6 - south.ox * 1, soffit - 0.2, mz - south.uz * 6 - south.oz * 1, 0, 1.5], white);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.9),
+      new THREE.MeshLambertMaterial({map: carvedSignTexture('JOHN M. OLIN LIBRARY')}));
+  sign.position.set(mx + south.ox * 0.27, fasciaBottom + OLIN.fascia / 2, mz + south.oz * 0.27);
+  sign.rotation.y = Math.atan2(south.ox, south.oz);
+  extras.add(sign);
 }
 
 /** Adds a flat roof over a ring. */
