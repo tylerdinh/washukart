@@ -54,7 +54,7 @@ const COMPOSITE = `
   void main() {
     vec3 c = texture2D(scene, vUv).rgb + texture2D(bloom, vUv).rgb * strength;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, 1.28);
+    c = mix(vec3(l), c, 1.2);
     c = (c - 0.5) * 1.06 + 0.5;
     c *= vec3(1.0, 1.0, 1.04);
     vec2 d = vUv - 0.5;

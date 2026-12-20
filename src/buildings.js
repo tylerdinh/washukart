@@ -7,8 +7,8 @@
 
 import * as THREE from 'three';
 import {
-  brickWindowTexture, flatRoofTexture, glassWallTexture, graniteWindowTexture, limestoneTexture,
-  limestoneWindowTexture, roofTexture, steelPanelTexture,
+  brickPlainTexture, brickWindowTexture, flatRoofTexture, glassWallTexture, granitePlainTexture,
+  graniteWindowTexture, limestoneTexture, limestoneWindowTexture, roofTexture, steelPanelTexture,
 } from './textures.js';
 
 /** Half the width of an arch cut where a path passes through a building. */
@@ -17,6 +17,12 @@ const ARCH_HEIGHT = 5.5;
 /** Wall texture tiles: one window bay wide, one story tall. */
 const BAY = 4;
 const STORY = 3.6;
+/** Walls narrower than this get plain stone rather than a squeezed window. */
+const MIN_BAY = 2.6;
+/** How far the plain base course rises above the ground. */
+const PLINTH = 0.9;
+/** Plain wall texture tiles, in meters. */
+const PLAIN_TILE = 3.2;
 const MERLON_SPACING = 1.9;
 
 const CAMPUS_KINDS = new Set(['university', 'dormitory', 'school', 'church', 'yes', 'apartments', 'grandstand', 'parking']);
@@ -88,6 +94,7 @@ class Bin {
 export function buildBuildings(buildings, passages, walls, heightAt, rng) {
   const bins = {
     granite: new Bin(), brickRed: new Bin(), brickTan: new Bin(), brickWhite: new Bin(),
+    granitePlain: new Bin(), brickRedPlain: new Bin(), brickTanPlain: new Bin(), brickWhitePlain: new Bin(),
     trim: new Bin(), flat: new Bin(), slate: new Bin(), shingle: new Bin(),
     steel: new Bin(), glass: new Bin(), limestone: new Bin(),
   };
@@ -108,11 +115,14 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     const gabled = obb && obb.fill > (campus && !worship ? 0.88 : 0.82) && (!campus || obb.halfWidth < 11);
 
     const tint = new THREE.Color().setHSL(0.04 + rng() * 0.03, 0.15, 0.9 + rng() * 0.1);
-    let wallBin;
-    if (tiny) wallBin = bins.trim;
-    else if (modern) wallBin = bins[modern];
-    else if (campus || worship) wallBin = bins.granite;
-    else wallBin = [bins.brickRed, bins.brickTan, bins.brickWhite][Math.floor(rng() * 3)];
+    let wallName;
+    if (tiny) wallName = 'trim';
+    else if (modern) wallName = modern;
+    else if (campus || worship) wallName = 'granite';
+    else wallName = ['brickRed', 'brickTan', 'brickWhite'][Math.floor(rng() * 3)];
+    const wallBin = bins[wallName];
+    // The same material without windows, where there is one.
+    const plainBin = bins[`${wallName}Plain`] || wallBin;
     const banded = campus && !gabled;
     const rise = gabled ? Math.min(obb.halfWidth * (house ? 0.75 : 1.1), worship ? 10 : house ? 4 : 7) : 0;
     // On a slope the foundation sinks below the low side and the roof is
@@ -125,23 +135,36 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     const eave = gabled ? Math.max(base + 3.5, top - rise * 0.6) : top;
     const bandStart = banded ? Math.max(eave - 1.4, base + 2.6) : eave;
 
-    walk(ring, passages, (ax, az, bx, bz, s0, s1, arched, u) => {
+    // Windows sit on a plain base course and fill whole stories up to the
+    // trim, so no window row is cut by the ground or the band.
+    const plinthTop = plainBin === wallBin ? base : Math.min(average + PLINTH, bandStart - 1);
+    const floors = Math.max(1, Math.round((bandStart - plinthTop) / STORY));
+    const floorHeight = (bandStart - plinthTop) / floors;
+    const color = tiny ? new THREE.Color('#b9b4aa') : modern ? white : tint;
+
+    walk(ring, passages, (ax, az, bx, bz, s0, s1, arched, u, len) => {
       const bottom = arched ? heightAt((ax + bx) / 2, (az + bz) / 2) + ARCH_HEIGHT : base;
-      const wall = (bin, y0, y1, color) => {
-        if (y1 <= y0) return;
-        const u0 = (u + s0) / BAY;
-        const u1 = (u + s1) / BAY;
-        const v0 = (y0 - base) / STORY;
-        const v1 = (y1 - base) / STORY;
-        bin.quad([ax, y0, az, u0, v0], [bx, y0, bz, u1, v0], [bx, y1, bz, u1, v1], [ax, y1, az, u0, v1], color);
+      // Whole window bays across each wall, restarting at every corner.
+      const bays = len >= MIN_BAY ? Math.max(1, Math.round(len / BAY)) : 0;
+      const quad = (bin, y0, y1, u0, u1, v0, v1, c) => {
+        if (y1 > y0) bin.quad([ax, y0, az, u0, v0], [bx, y0, bz, u1, v0], [bx, y1, bz, u1, v1], [ax, y1, az, u0, v1], c);
       };
-      wall(wallBin, bottom, bandStart, tiny ? new THREE.Color('#b9b4aa') : modern ? white : tint);
-      if (banded) wall(bins.trim, Math.max(bandStart, bottom), eave, white);
+      const plain = (bin, y0, y1, c) => quad(bin, y0, y1, (u + s0) / PLAIN_TILE, (u + s1) / PLAIN_TILE,
+          (y0 - base) / PLAIN_TILE, (y1 - base) / PLAIN_TILE, c);
+      plain(plainBin, bottom, Math.min(plinthTop, bandStart), color);
+      const from = Math.max(bottom, plinthTop);
+      if (bays) {
+        quad(wallBin, from, bandStart, s0 / len * bays, s1 / len * bays,
+            (from - plinthTop) / floorHeight, floors, color);
+      } else {
+        plain(plainBin, from, bandStart, color);
+      }
+      if (banded) plain(bins.trim, Math.max(bandStart, bottom), eave, white);
       if (!arched) walls.add(ax, az, bx, bz);
     });
 
     if (gabled) {
-      gableRoof(obb, eave, rise, base, house ? bins.shingle : bins.slate, wallBin, tint);
+      gableRoof(obb, eave, rise, base, house ? bins.shingle : bins.slate, plainBin, tint);
       if (worship || (campus && b.n)) gablePinnacles(obb, eave, rise, pinnacles);
     } else if (banded && eave - base >= 6) {
       mansardRoof(ring, eave, Math.min(MANSARD_INSET, (obb ? obb.halfWidth : 8) * 0.45), bins.slate, bins.flat);
@@ -160,6 +183,10 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     brickRed: lambert(brickWindowTexture('#9c4a36')),
     brickTan: lambert(brickWindowTexture('#c2a27a')),
     brickWhite: lambert(brickWindowTexture('#e6e1d6')),
+    granitePlain: lambert(granitePlainTexture()),
+    brickRedPlain: lambert(brickPlainTexture('#9c4a36')),
+    brickTanPlain: lambert(brickPlainTexture('#c2a27a')),
+    brickWhitePlain: lambert(brickPlainTexture('#e6e1d6')),
     trim: lambert(limestone),
     flat: lambert(flatRoofTexture()),
     slate: lambert(roofTexture('#5f7868')),
@@ -185,10 +212,10 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
  * passage crosses an edge.
  * @param {!Array<number>} ring
  * @param {!Array<{p: !Array<number>}>} passages
- * @param {function(number, number, number, number, number, number, boolean, number)} fn
+ * @param {function(number, number, number, number, number, number, boolean, number, number)} fn
  *     Receives the stretch's ends, its start and end along the edge, whether
- *     it spans an arch, and the distance around the ring to the edge's start,
- *     for texture continuity.
+ *     it spans an arch, the distance around the ring to the edge's start (for
+ *     texture continuity), and the whole edge's length.
  */
 function walk(ring, passages, fn) {
   const n = ring.length / 2;
@@ -239,7 +266,7 @@ function walk(ring, passages, fn) {
       const [s0, s1] = [cuts[k], cuts[k + 1]];
       if (s1 - s0 < 1e-3) continue;
       fn(ax + (bx - ax) * s0 / len, az + (bz - az) * s0 / len, ax + (bx - ax) * s1 / len,
-          az + (bz - az) * s1 / len, s0, s1, inArch(starts[i] + (s0 + s1) / 2), starts[i]);
+          az + (bz - az) * s1 / len, s0, s1, inArch(starts[i] + (s0 + s1) / 2), starts[i], len);
     }
   }
 }
@@ -403,9 +430,9 @@ function gableRoof(obb, eave, rise, base, roofBin, wallBin, tint) {
     const a = at(end, -halfWidth, eave);
     const b = at(end, halfWidth, eave);
     const top = at(end, 0, eave + rise);
-    wallBin.vertex(...a, 0, (eave - base) / STORY, tint);
-    wallBin.vertex(...b, 2 * halfWidth / BAY, (eave - base) / STORY, tint);
-    wallBin.vertex(...top, halfWidth / BAY, (eave + rise - base) / STORY, tint);
+    wallBin.vertex(...a, 0, (eave - base) / PLAIN_TILE, tint);
+    wallBin.vertex(...b, 2 * halfWidth / PLAIN_TILE, (eave - base) / PLAIN_TILE, tint);
+    wallBin.vertex(...top, halfWidth / PLAIN_TILE, (eave + rise - base) / PLAIN_TILE, tint);
   }
 }
 

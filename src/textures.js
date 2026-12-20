@@ -66,81 +66,122 @@ function stoneCourses(g, w, h, base, mortar, course, rng, accents = []) {
   }
 }
 
+/** Granite ashlar: even courses of large blocks, close in tone. */
+function ashlar(g, size, rng) {
+  const course = size / 8;
+  g.fillStyle = '#cdb2a1';
+  g.fillRect(0, 0, size, size);
+  for (let y = 0, row = 0; y < size; y += course, row++) {
+    let x = row % 2 ? -course * 0.9 : 0;
+    while (x < size) {
+      const w = course * (1.5 + rng() * 1.1);
+      g.fillStyle = vary(rng() < 0.15 ? '#ad7c6d' : '#bb8b7a', 0.05, rng);
+      g.fillRect(x + 1, y + 1, w - 2, course - 2);
+      x += w;
+    }
+  }
+  // Fine grain, as granite has.
+  speckle(g, size, size, size * 14, rng, 'rgba(255,240,230,0.12)', 'rgba(70,30,20,0.12)');
+}
+
 /**
- * Collegiate Gothic granite with a pointed-arch window, one bay (4 m wide,
- * 3.6 m tall) per tile.
+ * Collegiate Gothic granite with a tall pointed window: one bay wide and one
+ * story tall per tile, so walls fitted to whole bays show whole windows.
  * @return {!THREE.CanvasTexture}
  */
 export function graniteWindowTexture() {
   const rng = mulberry32(11);
-  const [c, g] = canvas2d(128, 128);
-  stoneCourses(g, 128, 128, '#c79a85', '#d9c7b6', 18, rng, ['#b98a7a', '#d3a48c', '#a99b94', '#c98f74']);
-  speckle(g, 128, 128, 1400, rng, 'rgba(255,255,255,0.1)', 'rgba(60,20,10,0.12)');
-  // Limestone surround, then glass, under a pointed arch.
-  const arch = (x0, x1, y0, y1) => {
+  const [c, g] = canvas2d(256, 256);
+  ashlar(g, 256, rng);
+  const lancet = (x0, x1, top, bottom) => {
     const mid = (x0 + x1) / 2;
     g.beginPath();
-    g.moveTo(x0, y1);
-    g.lineTo(x0, y0 + 14);
-    g.quadraticCurveTo(x0, y0, mid, y0 - 8);
-    g.quadraticCurveTo(x1, y0, x1, y0 + 14);
-    g.lineTo(x1, y1);
+    g.moveTo(x0, bottom);
+    g.lineTo(x0, top + 26);
+    g.quadraticCurveTo(x0, top, mid, top - 14);
+    g.quadraticCurveTo(x1, top, x1, top + 26);
+    g.lineTo(x1, bottom);
     g.closePath();
   };
-  g.fillStyle = '#ebe2d0';
-  arch(40, 88, 30, 106);
+  // Limestone surround, then the glass, then a mullion and transom.
+  g.fillStyle = '#e8dfcc';
+  lancet(86, 170, 62, 212);
   g.fill();
-  const glass = g.createLinearGradient(0, 24, 0, 100);
-  glass.addColorStop(0, '#8fb0d1');
-  glass.addColorStop(0.45, '#3f5672');
-  glass.addColorStop(1, '#1d2836');
+  const glass = g.createLinearGradient(0, 50, 0, 206);
+  glass.addColorStop(0, '#7f9cbc');
+  glass.addColorStop(0.5, '#3a4f69');
+  glass.addColorStop(1, '#1f2b3b');
   g.fillStyle = glass;
-  arch(46, 82, 36, 100);
+  lancet(96, 160, 72, 204);
   g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.25)';
+  g.fillStyle = 'rgba(255,255,255,0.16)';
   g.beginPath();
-  g.moveTo(50, 100);
-  g.lineTo(62, 40);
-  g.lineTo(68, 40);
-  g.lineTo(56, 100);
+  g.moveTo(102, 204);
+  g.lineTo(126, 90);
+  g.lineTo(136, 90);
+  g.lineTo(112, 204);
   g.fill();
-  g.fillStyle = '#ebe2d0';
-  g.fillRect(62.5, 30, 3, 72);
-  g.fillRect(46, 66, 36, 3);
-  g.fillRect(36, 104, 56, 6);
+  g.fillStyle = '#e8dfcc';
+  g.fillRect(125, 64, 6, 142);
+  g.fillRect(96, 134, 64, 6);
+  // Sill.
+  g.fillRect(80, 210, 96, 10);
   return toTexture(c);
 }
 
+/** @return {!THREE.CanvasTexture} The same granite with no window, for base courses and narrow walls. */
+export function granitePlainTexture() {
+  const rng = mulberry32(12);
+  const [c, g] = canvas2d(256, 256);
+  ashlar(g, 256, rng);
+  return toTexture(c);
+}
+
+/** Brick in running bond, at about real scale. */
+function brickwork(g, size, brick, rng) {
+  g.fillStyle = '#d2c7b8';
+  g.fillRect(0, 0, size, size);
+  const rowH = size / 32;
+  const brickW = rowH * 2.8;
+  for (let y = 0, row = 0; y < size; y += rowH, row++) {
+    for (let x = row % 2 ? -brickW / 2 : 0; x < size; x += brickW) {
+      g.fillStyle = vary(brick, 0.08, rng);
+      g.fillRect(x + 1, y + 1, brickW - 1.5, rowH - 1.5);
+    }
+  }
+}
+
 /**
- * Brick with a white-framed sash window, one bay per tile.
+ * Brick with a white sash window and dark shutters, one bay per tile.
  * @param {string} brick Base brick color.
  * @return {!THREE.CanvasTexture}
  */
 export function brickWindowTexture(brick) {
   const rng = mulberry32(brick.length * 97 + brick.charCodeAt(1));
-  const [c, g] = canvas2d(128, 128);
-  g.fillStyle = '#cfc4b4';
-  g.fillRect(0, 0, 128, 128);
-  for (let y = 0, row = 0; y < 128; y += 6, row++) {
-    for (let x = row % 2 ? -8 : 0; x < 128; x += 16) {
-      g.fillStyle = vary(brick, 0.14, rng);
-      g.fillRect(x + 0.6, y + 0.6, 15, 5);
-    }
-  }
-  speckle(g, 128, 128, 500, rng);
+  const [c, g] = canvas2d(256, 256);
+  brickwork(g, 256, brick, rng);
+  g.fillStyle = '#3b4434';
+  g.fillRect(70, 70, 20, 120);
+  g.fillRect(166, 70, 20, 120);
   g.fillStyle = '#f4f1ea';
-  g.fillRect(42, 34, 44, 62);
-  const glass = g.createLinearGradient(0, 38, 0, 92);
-  glass.addColorStop(0, '#9fbad4');
+  g.fillRect(92, 66, 72, 128);
+  const glass = g.createLinearGradient(0, 72, 0, 188);
+  glass.addColorStop(0, '#9fb7cf');
   glass.addColorStop(1, '#2a3646');
   g.fillStyle = glass;
-  g.fillRect(46, 38, 36, 54);
+  g.fillRect(98, 72, 60, 116);
   g.fillStyle = '#f4f1ea';
-  g.fillRect(46, 63, 36, 3);
-  g.fillRect(62.5, 38, 3, 54);
-  g.fillStyle = '#3c4a3a';
-  g.fillRect(30, 34, 10, 62);
-  g.fillRect(88, 34, 10, 62);
+  g.fillRect(98, 126, 60, 5);
+  g.fillRect(126, 72, 4, 116);
+  g.fillRect(86, 192, 84, 8);
+  return toTexture(c);
+}
+
+/** @return {!THREE.CanvasTexture} Plain brick, for base courses and narrow walls. */
+export function brickPlainTexture(brick) {
+  const rng = mulberry32(brick.length * 31 + 7);
+  const [c, g] = canvas2d(256, 256);
+  brickwork(g, 256, brick, rng);
   return toTexture(c);
 }
 
@@ -236,8 +277,8 @@ export function flatRoofTexture() {
 }
 
 /**
- * Neutral grain laid over the whole ground: grass blades, paving joints and
- * grit. Averages mid-gray so it can be multiplied in at double strength.
+ * Grass, as a neutral gray multiplied over the lawn colors: dense short
+ * blades leaning every which way, averaging mid-gray.
  * @return {!THREE.CanvasTexture}
  */
 export function groundDetailTexture() {
@@ -245,22 +286,20 @@ export function groundDetailTexture() {
   const [c, g] = canvas2d(256, 256);
   g.fillStyle = '#808080';
   g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 9000; i++) {
-    const v = 100 + Math.floor(rng() * 70);
-    g.fillStyle = `rgb(${v},${v},${v})`;
+  g.lineCap = 'round';
+  for (let i = 0; i < 14000; i++) {
+    const v = 92 + Math.floor(rng() * 80);
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = 0.8 + rng() * 0.8;
     const x = rng() * 256;
     const y = rng() * 256;
-    g.fillRect(x, y, 1, 1 + rng() * 3);
-  }
-  g.globalAlpha = 0.18;
-  for (let i = 0; i < 40; i++) {
-    const v = rng() < 0.5 ? 150 : 105;
-    g.fillStyle = `rgb(${v},${v},${v})`;
+    const a = -Math.PI / 2 + (rng() - 0.5) * 1.2;
+    const len = 2 + rng() * 4;
     g.beginPath();
-    g.arc(rng() * 256, rng() * 256, 8 + rng() * 24, 0, Math.PI * 2);
-    g.fill();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    g.stroke();
   }
-  g.globalAlpha = 1;
   return toTexture(c, false);
 }
 
@@ -290,19 +329,29 @@ export function asphaltTexture() {
   return toTexture(c);
 }
 
-/** @return {!THREE.CanvasTexture} Concrete paving squares, for campus walks. */
+/**
+ * One concrete slab of a campus walk: u runs along the path and v across it,
+ * so each tile spans the walk's full width with a joint at its end.
+ * @return {!THREE.CanvasTexture}
+ */
 export function pavingTexture() {
   const rng = mulberry32(41);
   const [c, g] = canvas2d(128, 128);
-  g.fillStyle = '#b7ab98';
+  g.fillStyle = '#d8cfbe';
   g.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 32) {
-    for (let x = 0; x < 128; x += 32) {
-      g.fillStyle = vary('#dcd2bf', 0.06, rng);
-      g.fillRect(x + 1, y + 1, 30, 30);
-    }
+  for (let i = 0; i < 18; i++) {
+    g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(90,80,60,0.05)';
+    g.beginPath();
+    g.ellipse(rng() * 128, rng() * 128, 10 + rng() * 26, 6 + rng() * 14, rng() * 3, 0, Math.PI * 2);
+    g.fill();
   }
-  speckle(g, 128, 128, 2500, rng, 'rgba(255,255,255,0.1)', 'rgba(0,0,0,0.08)');
+  speckle(g, 128, 128, 2200, rng, 'rgba(255,255,255,0.1)', 'rgba(0,0,0,0.07)');
+  // The joint at the slab's end, and the slightly worn edges along the sides.
+  g.fillStyle = 'rgba(70,62,50,0.55)';
+  g.fillRect(0, 0, 3, 128);
+  g.fillStyle = 'rgba(70,62,50,0.18)';
+  g.fillRect(0, 0, 128, 5);
+  g.fillRect(0, 123, 128, 5);
   return toTexture(c);
 }
 

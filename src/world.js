@@ -22,7 +22,7 @@ const CELL = 12;
 export const Surface = {GRASS: 0, ROAD: 1, ROUGH: 2, SAND: 3, WATER: 4, STEPS: 5};
 
 const AREA_STYLE = {
-  grass: {fill: '#86b35a', surface: Surface.GRASS},
+  grass: {fill: '#6c9a4b', surface: Surface.GRASS},
   pitch: {fill: '#5f9d48', surface: Surface.GRASS},
   garden: {fill: '#5d8f3e', surface: Surface.ROUGH},
   scrub: {fill: '#4f7d38', surface: Surface.ROUGH},
@@ -36,7 +36,7 @@ const AREA_STYLE = {
 const AREA_ORDER = ['grass', 'pitch', 'wood', 'scrub', 'garden', 'sand', 'track', 'water', 'parking', 'plaza'];
 
 const PATHS = new Set(['footway', 'cycleway', 'path', 'steps', 'corridor', 'pedestrian']);
-const LAWN = '#7aa653';
+const LAWN = '#6c9a4b';
 const PATH_COLOR = '#ddd3c0';
 const ASPHALT = '#5a5d63';
 
@@ -77,8 +77,9 @@ export function buildWorld(campus, terrain, maxTexture) {
   const passages = campus.ways.filter((w) => w.passage).map((w) => ({p: extend(w.p, 10)}));
   const segments = new SegmentGrid(minX, minZ, width, depth);
 
-  const ground = paintGround(campus, scale);
-  group.add(groundMesh(ground, campus.bounds, heightAt));
+  group.add(groundMesh(paintGround(campus, scale, false), campus.bounds, heightAt));
+  // The minimap and menus get their own coarser copy, with every road and path.
+  const ground = paintGround(campus, 1, true);
   group.add(roadMeshes(campus.ways, heightAt));
   const surface = paintSurface(campus);
 
@@ -95,7 +96,7 @@ export function buildWorld(campus, terrain, maxTexture) {
     group,
     bounds: campus.bounds,
     ground,
-    pxPerM: scale,
+    pxPerM: 1,
     terrain,
     heightAt,
     /** Animates clocks, fountains and weather vanes. */
@@ -138,7 +139,7 @@ export function buildWorld(campus, terrain, maxTexture) {
  * as the ground texture and the minimap.
  * @return {!HTMLCanvasElement}
  */
-function paintGround(campus, scale) {
+function paintGround(campus, scale, withWays) {
   const [minX, minZ, maxX, maxZ] = campus.bounds;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil((maxX - minX) * scale);
@@ -155,19 +156,20 @@ function paintGround(campus, scale) {
   }
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  // Curbs first, a little wider, so roads and paths get a crisp edge.
-  for (const w of campus.ways) {
+  // In 3D the roads and paths are their own geometry; painted underneath
+  // too, their soft edges would show as halos.
+  for (const w of withWays ? campus.ways : []) {
     g.strokeStyle = PATHS.has(w.t) ? '#b9ad97' : '#c9c4ba';
     g.lineWidth = w.w + (PATHS.has(w.t) ? 0.6 : 1.4);
     strokeLine(g, w.p);
   }
-  for (const w of campus.ways) {
+  for (const w of withWays ? campus.ways : []) {
     if (!PATHS.has(w.t)) continue;
     g.strokeStyle = PATH_COLOR;
     g.lineWidth = w.w;
     strokeLine(g, w.p);
   }
-  for (const w of campus.ways) {
+  for (const w of withWays ? campus.ways : []) {
     if (PATHS.has(w.t)) continue;
     g.strokeStyle = ASPHALT;
     g.lineWidth = w.w;
@@ -176,7 +178,7 @@ function paintGround(campus, scale) {
   g.strokeStyle = '#e8c547';
   g.lineWidth = 0.3;
   g.setLineDash([3, 3]);
-  for (const w of campus.ways) {
+  for (const w of withWays ? campus.ways : []) {
     if (w.w >= 10) strokeLine(g, w.p);
   }
   g.setLineDash([]);
@@ -269,47 +271,51 @@ const LIFT = {[GroundLayer.CURB]: 0.04, [GroundLayer.PATH]: 0.07, [GroundLayer.R
 
 /**
  * Roads and paths as textured ribbons draped on the terrain, with round
- * joins, curbs, dashed center lines on the wide roads, and stairs.
+ * joins, curbs along the roads, dashed center lines on the wide roads, and
+ * stairs. Textures run along each ribbon, so paving lines up with its path.
  * @return {!THREE.Group}
  */
 function roadMeshes(ways, heightAt) {
-  const curb = [];
-  const paths = [];
-  const roads = [];
+  const curb = {pos: [], uv: []};
+  const paths = {pos: [], uv: []};
+  const roads = {pos: [], uv: []};
   const lines = [];
   const treads = [];
   const risers = [];
   for (const w of ways) {
     const path = PATHS.has(w.t);
-    ribbon(curb, w.p, w.w + (path ? 0.5 : 1.2), heightAt, LIFT[GroundLayer.CURB]);
+    if (!path) ribbon(curb, w.p, w.w + 1.2, heightAt, LIFT[GroundLayer.CURB], 4, 4);
     if (w.t === 'steps') stairs(treads, risers, densify(w.p, 3), w.w, heightAt);
-    else ribbon(path ? paths : roads, w.p, w.w, heightAt, LIFT[path ? GroundLayer.PATH : GroundLayer.ROAD]);
+    else if (path) ribbon(paths, w.p, w.w, heightAt, LIFT[GroundLayer.PATH], 1.6, 0);
+    else ribbon(roads, w.p, w.w, heightAt, LIFT[GroundLayer.ROAD], 9, 9);
     if (w.w >= 10) dashes(lines, densify(w.p, 3), 0.28, 3, 3, heightAt);
   }
   const group = new THREE.Group();
-  const layer = (pos, uvOf, material, order) => {
+  const layer = (pos, uv, material, order) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const uv = [];
-    for (let i = 0; i < pos.length; i += 3) uv.push(...uvOf(pos[i], pos[i + 1], pos[i + 2]));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, material);
     mesh.renderOrder = order;
     group.add(mesh);
   };
+  const planar = (pos, uvOf) => {
+    const uv = [];
+    for (let i = 0; i < pos.length; i += 3) uv.push(...uvOf(pos[i], pos[i + 1], pos[i + 2]));
+    return uv;
+  };
   // Coplanar layers are told apart by depth offset, nearest-drawn last.
   const flat = (order, options) => new THREE.MeshLambertMaterial({
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 * order, ...options,
   });
-  const planar = (scale) => (x, y, z) => [x / scale, -z / scale];
-  layer(curb, planar(4), flat(GroundLayer.CURB, {color: '#b9b2a6'}), GroundLayer.CURB);
-  layer(paths, planar(4.8), flat(GroundLayer.PATH, {map: pavingTexture()}), GroundLayer.PATH);
-  layer(roads, planar(9), flat(GroundLayer.ROAD, {map: asphaltTexture()}), GroundLayer.ROAD);
-  layer(lines, planar(4), flat(GroundLayer.LINE, {color: '#e9c440'}), GroundLayer.LINE);
+  layer(curb.pos, curb.uv, flat(GroundLayer.CURB, {color: '#b9b2a6'}), GroundLayer.CURB);
+  layer(paths.pos, paths.uv, flat(GroundLayer.PATH, {map: pavingTexture()}), GroundLayer.PATH);
+  layer(roads.pos, roads.uv, flat(GroundLayer.ROAD, {map: asphaltTexture()}), GroundLayer.ROAD);
+  layer(lines, planar(lines, (x, y, z) => [x / 4, -z / 4]), flat(GroundLayer.LINE, {color: '#e9c440'}), GroundLayer.LINE);
   const stone = limestoneTexture();
-  layer(treads, planar(1.6), flat(GroundLayer.PATH, {map: stone}), GroundLayer.PATH);
-  layer(risers, (x, y, z) => [(x + z) / 1.6, y / 0.6], flat(GroundLayer.PATH, {map: stone, color: '#cfc6b4',
+  layer(treads, planar(treads, (x, y, z) => [x / 1.6, -z / 1.6]), flat(GroundLayer.PATH, {map: stone}), GroundLayer.PATH);
+  layer(risers, planar(risers, (x, y, z) => [(x + z) / 1.6, y / 0.6]), flat(GroundLayer.PATH, {map: stone, color: '#cfc6b4',
     side: THREE.DoubleSide}), GroundLayer.PATH);
   return group;
 }
@@ -327,36 +333,70 @@ function densify(p, max) {
 
 /**
  * Appends a polyline of the given width as triangles draped on the terrain,
- * with round joins at its mapped vertices.
+ * with round joins at its mapped vertices, and texture coordinates that run
+ * along it.
+ * @param {{pos: !Array<number>, uv: !Array<number>}} out
+ * @param {!Array<number>} mapped The polyline as mapped.
+ * @param {number} width
+ * @param {function(number, number): number} heightAt
+ * @param {number} lift Height above the terrain.
+ * @param {number} along Meters per texture tile along the line.
+ * @param {number} across Meters per tile across it, or 0 to fit one tile to the width.
  */
-function ribbon(out, mapped, width, heightAt, lift) {
+function ribbon(out, mapped, width, heightAt, lift, along, across) {
   const h = width / 2;
-  const p = densify(mapped, 3);
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
-    const len = Math.hypot(bx - ax, bz - az) || 1;
-    const nx = -(bz - az) / len * h;
-    const nz = (bx - ax) / len * h;
-    const at = (x, z) => [x, heightAt(x, z) + lift, z];
-    const a0 = at(ax + nx, az + nz);
-    const b0 = at(bx + nx, bz + nz);
-    const b1 = at(bx - nx, bz - nz);
-    const a1 = at(ax - nx, az - nz);
-    out.push(...a0, ...b0, ...b1, ...a0, ...b1, ...a1);
+  // Distance along the line at each mapped vertex, and the line's direction there.
+  const dist = [0];
+  const dirs = [];
+  for (let i = 0; i + 3 < mapped.length; i += 2) {
+    const dx = mapped[i + 2] - mapped[i];
+    const dz = mapped[i + 3] - mapped[i + 1];
+    const len = Math.hypot(dx, dz) || 1;
+    dist.push(dist[dist.length - 1] + len);
+    dirs.push([dx / len, dz / len]);
   }
-  // Densified points lie on straight runs, so only mapped vertices need joins.
+  dirs.push(dirs[dirs.length - 1] || [1, 0]);
+  // Across is measured from the left edge, which takes v = 0.
+  const vOf = (side) => (across ? (h - side) / across : (h - side) / width);
+  const vertex = (x, z, u, v) => {
+    out.pos.push(x, heightAt(x, z) + lift, z);
+    out.uv.push(u, v);
+  };
+  for (let i = 0; i + 3 < mapped.length; i += 2) {
+    const [ux, uz] = dirs[i / 2];
+    const nx = -uz;
+    const nz = ux;
+    const segment = dist[i / 2 + 1] - dist[i / 2];
+    const pieces = Math.max(1, Math.ceil(segment / 3));
+    for (let k = 0; k < pieces; k++) {
+      const s0 = dist[i / 2] + segment * k / pieces;
+      const s1 = dist[i / 2] + segment * (k + 1) / pieces;
+      const x0 = mapped[i] + ux * (s0 - dist[i / 2]);
+      const z0 = mapped[i + 1] + uz * (s0 - dist[i / 2]);
+      const x1 = mapped[i] + ux * (s1 - dist[i / 2]);
+      const z1 = mapped[i + 1] + uz * (s1 - dist[i / 2]);
+      const corners = [[x0 + nx * h, z0 + nz * h, s0, h], [x1 + nx * h, z1 + nz * h, s1, h],
+        [x1 - nx * h, z1 - nz * h, s1, -h], [x0 - nx * h, z0 - nz * h, s0, -h]];
+      for (const c of [0, 1, 2, 0, 2, 3]) {
+        const [x, z, s, side] = corners[c];
+        vertex(x, z, s / along, vOf(side));
+      }
+    }
+  }
+  // Round joins at the mapped vertices, textured to continue the ribbon.
   for (let i = 0; i < mapped.length; i += 2) {
     const [cx, cz] = [mapped[i], mapped[i + 1]];
+    const [ux, uz] = dirs[i / 2];
     const sides = width > 6 ? 14 : 8;
-    const y = heightAt(cx, cz) + lift;
+    const at = (a) => {
+      const ox = Math.cos(a) * h;
+      const oz = Math.sin(a) * h;
+      return [cx + ox, cz + oz, (dist[i / 2] + ox * ux + oz * uz) / along, vOf(ox * -uz + oz * ux)];
+    };
     for (let k = 0; k < sides; k++) {
-      const a0 = k / sides * Math.PI * 2;
-      const a1 = (k + 1) / sides * Math.PI * 2;
-      const x0 = cx + Math.cos(a0) * h;
-      const z0 = cz + Math.sin(a0) * h;
-      const x1 = cx + Math.cos(a1) * h;
-      const z1 = cz + Math.sin(a1) * h;
-      out.push(cx, y, cz, x1, heightAt(x1, z1) + lift, z1, x0, heightAt(x0, z0) + lift, z0);
+      vertex(cx, cz, dist[i / 2] / along, vOf(0));
+      vertex(...at((k + 1) / sides * Math.PI * 2));
+      vertex(...at(k / sides * Math.PI * 2));
     }
   }
 }
@@ -447,9 +487,11 @@ function withDetail(material, detail) {
     shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform sampler2D detailMap;\nvarying vec2 vWorldXZ;')
         .replace('#include <map_fragment>', `#include <map_fragment>
-          float fine = texture2D(detailMap, vWorldXZ / 4.0).r * 2.0;
-          float broad = texture2D(detailMap, vWorldXZ / 37.0 + 0.31).r * 2.0;
-          diffuseColor.rgb *= fine * mix(1.0, broad, 0.7);`);
+          // Grass gets full blades and mowing stripes; other ground just a little grain.
+          float green = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 8.0, 0.0, 1.0);
+          float blades = texture2D(detailMap, vWorldXZ / 3.0).r * 2.0;
+          float stripe = mix(0.94, 1.05, step(0.5, fract((vWorldXZ.x * 0.94 + vWorldXZ.y * 0.34) / 12.0)));
+          diffuseColor.rgb *= mix(mix(1.0, blades, 0.35), blades * stripe, green);`);
   };
   return material;
 }
