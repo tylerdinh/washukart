@@ -7,41 +7,41 @@ import * as THREE from 'three';
 
 const CHEVRON_SPACING = 16;
 
+/** A chevron's two arms, each a convex quad, pointing along +x. */
+const CHEVRON_ARMS = [
+  [[0.9, 0], [-0.3, 1.1], [-0.75, 1.1], [0.3, 0]],
+  [[0.9, 0], [0.3, 0], [-0.75, -1.1], [-0.3, -1.1]],
+];
+
 /**
  * Builds the course markers for a route.
  * @param {!Object} track The route, from buildTrack.
- * @param {function(number, number): number} heightAt
+ * @param {!Object} world The campus, from buildWorld.
  * @return {!THREE.Group}
  */
-export function buildCourse(track, heightAt) {
+export function buildCourse(track, world) {
   const group = new THREE.Group();
-  const arrow = new THREE.Shape();
-  [[0.9, 0], [-0.3, 1.1], [-0.75, 1.1], [0.3, 0], [-0.75, -1.1], [-0.3, -1.1]]
-      .forEach(([x, y], i) => (i ? arrow.lineTo(x, y) : arrow.moveTo(x, y)));
-  const geometry = new THREE.ShapeGeometry(arrow).rotateX(Math.PI / 2);
+  const step = Math.round(CHEVRON_SPACING / track.step);
+  const arms = [];
+  for (let i = step; i < track.count - step / 2; i += step) {
+    const [tx, tz] = [track.tx[i], track.tz[i]];
+    for (const arm of CHEVRON_ARMS) {
+      arms.push(arm.map(([sx, sy]) => [track.x[i] + sx * tx - sy * tz, track.z[i] + sx * tz + sy * tx, 0, 0]));
+    }
+  }
   const material = new THREE.MeshBasicMaterial({color: '#ffd24a', transparent: true, opacity: 0.85, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -4});
-  const step = Math.round(CHEVRON_SPACING / track.step);
-  const indices = [];
-  for (let i = step; i < track.count - step / 2; i += step) indices.push(i);
-  const chevrons = new THREE.InstancedMesh(geometry, material, indices.length);
-  const m = new THREE.Matrix4();
-  indices.forEach((i, n) => {
-    m.makeRotationY(-Math.atan2(track.tz[i], track.tx[i]));
-    m.setPosition(track.x[i], heightAt(track.x[i], track.z[i]) + 0.15, track.z[i]);
-    chevrons.setMatrixAt(n, m);
-  });
-  group.add(chevrons);
-  group.add(gantry(track, heightAt));
+  group.add(new THREE.Mesh(world.layOn(arms, 0.15), material));
+  group.add(gantry(track, world));
   return group;
 }
 
 /** @return {!THREE.Group} The start and finish gantry, with a checkered line. */
-function gantry(track, heightAt) {
+function gantry(track, world) {
   const group = new THREE.Group();
   const x = track.x[0];
   const z = track.z[0];
-  const y = heightAt(x, z);
+  const y = world.heightAt(x, z);
   group.position.set(x, y, z);
   group.rotation.y = -Math.atan2(track.tz[0], track.tx[0]);
   const HALF = 7;
@@ -87,10 +87,12 @@ function gantry(track, heightAt) {
   const checkTexture = new THREE.CanvasTexture(check);
   checkTexture.magFilter = THREE.NearestFilter;
   checkTexture.colorSpace = THREE.SRGBColorSpace;
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(1.6, HALF * 2).rotateX(-Math.PI / 2),
+  checkTexture.rotation = Math.PI / 2;
+  // Laid on the road in world space, so it follows the camber across it.
+  const [tx, tz] = [track.tx[0], track.tz[0]];
+  const corners = [[-0.8, -HALF], [0.8, -HALF], [0.8, HALF], [-0.8, HALF]]
+      .map(([a, b]) => [x + a * tx - b * tz, z + a * tz + b * tx, (a + 0.8) / 1.6, (HALF - b) / (HALF * 2)]);
+  const line = new THREE.Mesh(world.layOn([corners], 0.14),
       new THREE.MeshLambertMaterial({map: checkTexture, polygonOffset: true, polygonOffsetFactor: -4}));
-  line.position.y = 0.14;
-  line.material.map.rotation = Math.PI / 2;
-  group.add(line);
-  return group;
+  return new THREE.Group().add(group, line);
 }

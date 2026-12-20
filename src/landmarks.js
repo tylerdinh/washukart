@@ -20,9 +20,11 @@ const STEEL = () => new THREE.MeshPhongMaterial({color: '#c4c9cf', shininess: 12
  * @param {!Object} campus Parsed campus.json.
  * @param {function(number, number): number} heightAt
  * @param {{addPoint: function(number, number, number)}} obstacles
+ * @param {function(!Array<!Array<!Array<number>>>, number, boolean=): !THREE.BufferGeometry} layOn
+ *     Lays flat polygons of corners [x, z, u, v] on the ground, and over stair treads unless told not to.
  * @return {{group: !THREE.Group, update: function(number)}}
  */
-export function buildLandmarks(campus, heightAt, obstacles) {
+export function buildLandmarks(campus, heightAt, obstacles, layOn) {
   const group = new THREE.Group();
   const animated = [];
   const place = (object, x, z, yaw = 0, radius = 0) => {
@@ -80,9 +82,14 @@ export function buildLandmarks(campus, heightAt, obstacles) {
     group.add(clock);
     animated.push(clock);
   }
-  const medallion = new THREE.Mesh(new THREE.CircleGeometry(2.45, 40).rotateX(-Math.PI / 2),
-      new THREE.MeshLambertMaterial({map: medallionTexture(), polygonOffset: true, polygonOffsetFactor: -6}));
-  place(medallion, 352, -221.5).position.y += 0.12;
+  const disc = [];
+  for (let k = 0; k < 40; k++) {
+    const a = k / 40 * Math.PI * 2;
+    disc.push([352 + Math.cos(a) * 2.45, -221.5 + Math.sin(a) * 2.45, (1 + Math.cos(a)) / 2, (1 - Math.sin(a)) / 2]);
+  }
+  // Above the paths it sits among, and just under the steps that start on it.
+  group.add(new THREE.Mesh(layOn([disc], 0.085, false),
+      new THREE.MeshLambertMaterial({map: medallionTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8})));
 
   const field = francisField(campus.areas);
   if (field) {

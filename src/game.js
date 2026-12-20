@@ -136,7 +136,7 @@ async function load() {
   scene.add(world.group);
   state.route = buildTrack(route.points, route.step);
   state.route.clearance = route.clearance;
-  state.course = buildCourse(state.route, world.heightAt);
+  state.course = buildCourse(state.route, world);
   state.course.visible = false;
   scene.add(state.course);
   state.items = new Items(scene, world, state.route);

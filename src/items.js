@@ -21,6 +21,7 @@ const TOKEN_RESPAWN = 3;
 const TRAY_SPEED = 46;
 const TRAY_LIFE = 3.5;
 const SPILL_LIFE = 30;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * Item odds by place, from first to last: leaders get things to defend with,
@@ -177,6 +178,7 @@ export class Items {
       const z = k.z - fz * 2.8;
       const mesh = new THREE.Mesh(this.spillGeometry, this.spillMaterial);
       mesh.position.set(x, this.world.heightAt(x, z) + 0.12, z);
+      mesh.quaternion.setFromUnitVectors(UP, this.world.normalAt(x, z));
       this.group.add(mesh);
       this.spills.push({mesh, owner: racer, age: 0, x, z});
     }

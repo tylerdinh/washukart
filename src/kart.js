@@ -211,7 +211,7 @@ export class Kart {
     }
     if (spinning) f *= Math.exp(-2.5 * dt);
     // Hills pull the kart along their slope.
-    if (grounded) f -= 9.8 * 0.7 * world.terrain.slope(this.x, this.z, cos, sin) * dt;
+    if (grounded) f -= 9.8 * 0.7 * world.slope(this.x, this.z, cos, sin) * dt;
 
     this.updateDrift(dt, input, steerIn, f, spinning);
 
@@ -385,8 +385,8 @@ export class Kart {
     const cos = Math.cos(this.heading);
     const sin = Math.sin(this.heading);
     const k = Math.min(1, dt * 10);
-    this.pitch += (Math.atan(world.terrain.slope(this.x, this.z, cos, sin)) - this.pitch) * k;
-    this.roll += (Math.atan(world.terrain.slope(this.x, this.z, -sin, cos)) - this.roll) * k;
+    this.pitch += (Math.atan(world.slope(this.x, this.z, cos, sin)) - this.pitch) * k;
+    this.roll += (Math.atan(world.slope(this.x, this.z, -sin, cos)) - this.roll) * k;
   }
 
   /**

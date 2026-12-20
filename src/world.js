@@ -47,8 +47,10 @@ const ASPHALT = '#5a5d63';
  *   bounds: !Array<number>,
  *   ground: !HTMLCanvasElement,
  *   pxPerM: number,
- *   terrain: !Terrain,
  *   heightAt: function(number, number): number,
+ *   slope: function(number, number, number, number): number,
+ *   normalAt: function(number, number): !THREE.Vector3,
+ *   layOn: function(!Array<!Array<!Array<number>>>, number, boolean=): !THREE.BufferGeometry,
  *   update: function(number),
  *   surfaceAt: function(number, number): number,
  *   collide: function(!Object, number): ?{nx: number, nz: number},
@@ -66,8 +68,12 @@ export let World;
  * @return {!World}
  */
 export function buildWorld(campus, terrain, maxTexture) {
-  const heightAt = (x, z) => terrain.heightAt(x, z);
+  campus = {...campus, ways: [...campus.ways, ...pathLinks(campus.ways, campus.bounds)]};
   const [minX, minZ, maxX, maxZ] = campus.bounds;
+  const grids = groundGrids(campus.bounds, (x, z) => terrain.heightAt(x, z));
+  const inside = (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+  // Everything stands on the ground as drawn, so nothing sinks into it or floats over it.
+  const heightAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
   const width = maxX - minX;
   const depth = maxZ - minZ;
   const scale = Math.min(PX_PER_M, maxTexture / Math.max(width, depth));
@@ -77,16 +83,21 @@ export function buildWorld(campus, terrain, maxTexture) {
   const passages = campus.ways.filter((w) => w.passage).map((w) => ({p: extend(w.p, 10)}));
   const segments = new SegmentGrid(minX, minZ, width, depth);
 
-  group.add(groundMesh(paintGround(campus, scale, false), campus.bounds, heightAt));
+  group.add(groundMesh(paintGround(campus, scale, false), campus.bounds, grids));
   // The minimap and menus get their own coarser copy, with every road and path.
   const ground = paintGround(campus, 1, true);
-  group.add(roadMeshes(campus.ways, heightAt));
+  const steps = [];
+  group.add(roadMeshes(campus.ways, grids, steps));
+  const layOn = (polys, lift, overSteps = true) => {
+    const {pos, uv, normal} = layAcross(polys, grids, overSteps ? steps : [], lift);
+    return flatGeometry(pos, uv, normal);
+  };
   const surface = paintSurface(campus);
 
   group.add(buildBuildings(campus.buildings, passages, segments, heightAt, rng));
   group.add(...treeMeshes(campus.trees, segments, heightAt, rng));
   group.add(boundaryHedge(campus.bounds, heightAt));
-  const landmarks = buildLandmarks(campus, heightAt, segments);
+  const landmarks = buildLandmarks(campus, heightAt, segments, layOn);
   group.add(landmarks.group);
 
   const named = campus.buildings.filter((b) => b.n).map((b) => ({name: b.n, ...centroid(b.p), ring: b.p}));
@@ -97,8 +108,19 @@ export function buildWorld(campus, terrain, maxTexture) {
     bounds: campus.bounds,
     ground,
     pxPerM: 1,
-    terrain,
     heightAt,
+    /** @return {number} The ground's rise per meter in a unit direction. */
+    slope(x, z, dx, dz) {
+      return (heightAt(x + dx, z + dz) - heightAt(x - dx, z - dz)) / 2;
+    },
+    normalAt(x, z) {
+      return inside(x, z) ? new THREE.Vector3(...grids[0].normalAt(x, z)) : new THREE.Vector3(0, 1, 0);
+    },
+    /**
+     * Lays flat convex polygons of corners [x, z, u, v] on the ground, lift
+     * meters above it, and over stair treads unless overSteps is false.
+     */
+    layOn,
     /** Animates clocks, fountains and weather vanes. */
     update: landmarks.update,
     surfaceAt(x, z) {
@@ -239,64 +261,438 @@ function paintSurface(campus) {
   return {data, width: canvas.width, height: canvas.height};
 }
 
-/** @return {!THREE.Mesh} The textured ground, shaped to the terrain, plus a lawn beyond it. */
-function groundMesh(canvas, [minX, minZ, maxX, maxZ], heightAt) {
+/** Ground mesh cell size on campus and beyond it, in meters. */
+const GROUND_CELL = 6;
+const BEYOND_CELL = 60;
+/** How far the lawn beyond the campus reaches from its center, in meters. */
+const BEYOND_REACH = 2500;
+
+/**
+ * The ground as drawn: a grid on the campus, and a coarser one around it,
+ * lowered a little so the hedge hides the seam.
+ * @return {!Array<!GroundGrid>}
+ */
+function groundGrids([minX, minZ, maxX, maxZ], heightAt) {
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  const cols = Math.ceil(width / GROUND_CELL);
+  const rows = Math.ceil(depth / GROUND_CELL);
+  const campus = new GroundGrid(heightAt, minX, minZ, cols, rows, width / cols, depth / rows, 0, null);
+  // The beyond grid's lines meet the campus edge, so whole cells cover it.
+  const innerCols = Math.ceil(width / BEYOND_CELL);
+  const innerRows = Math.ceil(depth / BEYOND_CELL);
+  const cw = width / innerCols;
+  const cd = depth / innerRows;
+  const ex = Math.ceil((BEYOND_REACH - width / 2) / cw);
+  const ez = Math.ceil((BEYOND_REACH - depth / 2) / cd);
+  const beyond = new GroundGrid(heightAt, minX - ex * cw, minZ - ez * cd, innerCols + 2 * ex, innerRows + 2 * ez,
+      cw, cd, 0.4, [ex, ez, ex + innerCols, ez + innerRows]);
+  return [campus, beyond];
+}
+
+/**
+ * A stretch of ground as drawn: the terrain sampled at the corners of a grid
+ * of cells, each split corner to corner into two flat triangles. Whatever is
+ * laid on it is cut along the same creases, so it keeps a constant height
+ * above it rather than being poked through where the ground bends.
+ */
+class GroundGrid {
+  /**
+   * @param {function(number, number): number} heightAt
+   * @param {number} x0 West edge.
+   * @param {number} z0 North edge.
+   * @param {number} cols
+   * @param {number} rows
+   * @param {number} cw Cell width.
+   * @param {number} cd Cell depth.
+   * @param {number} drop How far below the terrain it lies.
+   * @param {?Array<number>} hole Cells [i0, j0, i1, j1) left out, where another grid lies.
+   */
+  constructor(heightAt, x0, z0, cols, rows, cw, cd, drop, hole) {
+    Object.assign(this, {x0, z0, cols, rows, cw, cd, hole});
+    const stride = cols + 1;
+    this.h = new Float32Array(stride * (rows + 1));
+    for (let j = 0; j <= rows; j++) {
+      for (let i = 0; i <= cols; i++) this.h[j * stride + i] = heightAt(x0 + i * cw, z0 + j * cd) - drop;
+    }
+    // Smooth normals from the neighboring corners, so draped ribbons shade like the ground under them.
+    this.normals = new Float32Array(this.h.length * 3);
+    const n = new THREE.Vector3();
+    for (let j = 0; j <= rows; j++) {
+      for (let i = 0; i <= cols; i++) {
+        const at = (a, b) => this.h[Math.min(Math.max(b, 0), rows) * stride + Math.min(Math.max(a, 0), cols)];
+        const dx = (at(i + 1, j) - at(i - 1, j)) / ((Math.min(i + 1, cols) - Math.max(i - 1, 0)) * cw);
+        const dz = (at(i, j + 1) - at(i, j - 1)) / ((Math.min(j + 1, rows) - Math.max(j - 1, 0)) * cd);
+        n.set(-dx, 1, -dz).normalize().toArray(this.normals, (j * stride + i) * 3);
+      }
+    }
+  }
+
+  /** @return {boolean} Whether cell (i, j) is left out. */
+  skips(i, j) {
+    const o = this.hole;
+    return o !== null && i >= o[0] && i < o[2] && j >= o[1] && j < o[3];
+  }
+
+  /**
+   * The corners of the triangle under (x, z) and their weights.
+   * @return {!Array<number>} Corner index, weight, three times over.
+   */
+  weights(x, z) {
+    const gx = (x - this.x0) / this.cw;
+    const gz = (z - this.z0) / this.cd;
+    const i = Math.min(Math.max(Math.floor(gx), 0), this.cols - 1);
+    const j = Math.min(Math.max(Math.floor(gz), 0), this.rows - 1);
+    const fx = gx - i;
+    const fz = gz - j;
+    const k = j * (this.cols + 1) + i;
+    const far = k + this.cols + 2;
+    return fx >= fz ? [k, 1 - fx, k + 1, fx - fz, far, fz] : [k, 1 - fz, k + this.cols + 1, fz - fx, far, fx];
+  }
+
+  /** @return {number} The drawn ground's height at (x, z). */
+  heightAt(x, z) {
+    const [a, wa, b, wb, c, wc] = this.weights(x, z);
+    return this.h[a] * wa + this.h[b] * wb + this.h[c] * wc;
+  }
+
+  /**
+   * Appends the drawn ground's point and normal at (x, z), raised by lift.
+   * @param {!Array<number>} pos
+   * @param {!Array<number>} normal
+   */
+  pushPoint(x, z, lift, pos, normal) {
+    const [a, wa, b, wb, c, wc] = this.weights(x, z);
+    const n = this.normals;
+    pos.push(x, this.h[a] * wa + this.h[b] * wb + this.h[c] * wc + lift, z);
+    for (let d = 0; d < 3; d++) normal.push(n[a * 3 + d] * wa + n[b * 3 + d] * wb + n[c * 3 + d] * wc);
+  }
+
+  /** @return {!Array<number>} The drawn ground's smoothed normal at (x, z). */
+  normalAt(x, z) {
+    const [a, wa, b, wb, c, wc] = this.weights(x, z);
+    const n = this.normals;
+    const out = [0, 1, 2].map((d) => n[a * 3 + d] * wa + n[b * 3 + d] * wb + n[c * 3 + d] * wc);
+    const len = Math.hypot(...out);
+    return out.map((v) => v / len);
+  }
+
+  /**
+   * @param {!Array<number>} bounds [minX, minZ, maxX, maxZ] the texture spans.
+   * @return {!THREE.BufferGeometry}
+   */
+  geometry([minX, minZ, maxX, maxZ]) {
+    const {cols, rows} = this;
+    const pos = [];
+    const uv = [];
+    for (let j = 0; j <= rows; j++) {
+      for (let i = 0; i <= cols; i++) {
+        const x = this.x0 + i * this.cw;
+        const z = this.z0 + j * this.cd;
+        pos.push(x, this.h[j * (cols + 1) + i], z);
+        uv.push((x - minX) / (maxX - minX), 1 - (z - minZ) / (maxZ - minZ));
+      }
+    }
+    const index = [];
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        if (this.skips(i, j)) continue;
+        const k = j * (cols + 1) + i;
+        const far = k + cols + 2;
+        index.push(k, far, k + 1, k, k + cols + 1, far);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(index);
+    return g;
+  }
+
+  /**
+   * Cuts a flat convex polygon along this grid's cells and creases, passing
+   * each piece that lies on it to emit.
+   * @param {!Array<!Array<number>>} poly Corners, each [x, z, ...attributes].
+   * @param {function(!Array<!Array<number>>)} emit
+   */
+  cut(poly, emit) {
+    const xs = poly.map((p) => p[0]);
+    const zs = poly.map((p) => p[1]);
+    const cell = (v, origin, size, count) => Math.min(Math.max(Math.floor((v - origin) / size), 0), count - 1);
+    const i0 = cell(Math.min(...xs), this.x0, this.cw, this.cols);
+    const i1 = cell(Math.max(...xs), this.x0, this.cw, this.cols);
+    const j0 = cell(Math.min(...zs), this.z0, this.cd, this.rows);
+    const j1 = cell(Math.max(...zs), this.z0, this.cd, this.rows);
+    for (let i = i0; i <= i1; i++) {
+      const xa = this.x0 + i * this.cw;
+      const column = clipPolygon(clipPolygon(poly, (p) => p[0] - xa), (p) => xa + this.cw - p[0]);
+      if (column.length < 3) continue;
+      for (let j = j0; j <= j1; j++) {
+        if (this.skips(i, j)) continue;
+        const za = this.z0 + j * this.cd;
+        const square = clipPolygon(clipPolygon(column, (p) => p[1] - za), (p) => za + this.cd - p[1]);
+        if (square.length < 3) continue;
+        const crease = (p) => (p[0] - xa) / this.cw - (p[1] - za) / this.cd;
+        for (const half of [clipPolygon(square, crease), clipPolygon(square, (p) => -crease(p))]) {
+          if (half.length >= 3) emit(half);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Clips a convex polygon to where side(p) >= 0, interpolating every attribute.
+ * @param {!Array<!Array<number>>} poly
+ * @param {function(!Array<number>): number} side Linear in the corner's x and z.
+ * @return {!Array<!Array<number>>}
+ */
+function clipPolygon(poly, side) {
+  const out = [];
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k];
+    const b = poly[(k + 1) % poly.length];
+    const sa = side(a);
+    const sb = side(b);
+    if (sa >= 0) out.push(a);
+    if ((sa >= 0) !== (sb >= 0)) {
+      const t = sa / (sa - sb);
+      out.push(a.map((v, d) => v + (b[d] - v) * t));
+    }
+  }
+  return out;
+}
+
+/**
+ * A stair tread: its corners, wound like a ribbon's, and its height.
+ * @typedef {{corners: !Array<!Array<number>>, y: number}}
+ */
+let Tread;
+
+/** How far markings laid across a stair tread sit above it, in meters. */
+const ON_TREAD = 0.02;
+
+/**
+ * Lays flat convex polygons on the drawn ground, lift above it, and across
+ * any stair treads they reach, just above those.
+ * @param {!Array<!Array<!Array<number>>>} polys Corners [x, z, u, v].
+ * @param {!Array<!GroundGrid>} grids
+ * @param {!Array<!Tread>} steps
+ * @param {number} lift
+ * @return {{pos: !Array<number>, uv: !Array<number>, normal: !Array<number>}}
+ */
+function layAcross(polys, grids, steps, lift) {
+  const out = {pos: [], uv: [], normal: []};
+  // Each edge's inner side, positive inside the tread whichever way it's wound.
+  const edges = (corners) => corners.map((a, k) => {
+    const b = corners[(k + 1) % corners.length];
+    return (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  });
+  const sides = steps.map(({corners}) => {
+    const inner = edges(corners);
+    const sign = Math.sign(inner[0](corners[2])) || 1;
+    return inner.map((f) => (p) => sign * f(p));
+  });
+  for (const poly of polys.map(facingUp)) {
+    let rest = [poly];
+    steps.forEach((step, i) => {
+      const next = [];
+      for (const piece of rest) {
+        if (!boxesMeet(piece, step.corners)) {
+          next.push(piece);
+          continue;
+        }
+        // The part on the tread, then the parts off each of its edges.
+        let on = piece;
+        for (const side of sides[i]) on = clipPolygon(on, side);
+        if (on.length >= 3) {
+          for (let k = 1; k + 1 < on.length; k++) {
+            for (const [x, z, u, v] of [on[0], on[k], on[k + 1]]) {
+              out.pos.push(x, step.y + ON_TREAD, z);
+              out.uv.push(u, v);
+              out.normal.push(0, 1, 0);
+            }
+          }
+        }
+        let left = piece;
+        for (const side of sides[i]) {
+          const off = clipPolygon(left, (p) => -side(p));
+          if (off.length >= 3) next.push(off);
+          left = clipPolygon(left, side);
+          if (left.length < 3) break;
+        }
+      }
+      rest = next;
+    });
+    drape(rest, grids, lift, out);
+  }
+  return out;
+}
+
+/** @return {boolean} Whether two polygons' bounding boxes overlap. */
+function boxesMeet(p, q) {
+  const box = (r) => [Math.min(...r.map((c) => c[0])), Math.min(...r.map((c) => c[1])),
+    Math.max(...r.map((c) => c[0])), Math.max(...r.map((c) => c[1]))];
+  const [a, b] = [box(p), box(q)];
+  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+}
+
+/** @return {!Array<!Array<number>>} The polygon wound counterclockwise as seen from above, so it faces up. */
+function facingUp(poly) {
+  let area = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const [a, b] = [poly[k], poly[(k + 1) % poly.length]];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area > 0 ? poly.slice().reverse() : poly;
+}
+
+/**
+ * Lays flat convex polygons on the drawn ground at a constant height above it.
+ * @param {!Array<!Array<!Array<number>>>} polys Corners [x, z, u, v], wound either way.
+ * @param {!Array<!GroundGrid>} grids
+ * @param {number} lift
+ * @param {{pos: !Array<number>, uv: !Array<number>, normal: !Array<number>}=} out Appended to.
+ * @return {{pos: !Array<number>, uv: !Array<number>, normal: !Array<number>}} out.
+ */
+function drape(polys, grids, lift, out = {pos: [], uv: [], normal: []}) {
+  for (const poly of polys.map(facingUp)) {
+    for (const grid of grids) {
+      grid.cut(poly, (piece) => {
+        for (let k = 1; k + 1 < piece.length; k++) {
+          for (const [x, z, u, v] of [piece[0], piece[k], piece[k + 1]]) {
+            grid.pushPoint(x, z, lift, out.pos, out.normal);
+            out.uv.push(u, v);
+          }
+        }
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * @param {!Array<number>} pos
+ * @param {!Array<number>} uv
+ * @param {?Array<number>} normal Computed from the faces when null.
+ * @return {!THREE.BufferGeometry}
+ */
+function flatGeometry(pos, uv, normal) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  else g.computeVertexNormals();
+  return g;
+}
+
+/** @return {!THREE.Mesh} The textured ground, plus a lawn beyond it. */
+function groundMesh(canvas, bounds, [campus, beyond]) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   const detail = groundDetailTexture();
-  const shaped = (w, d, cx, cz, cell, drop) => {
-    const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / cell), Math.ceil(d / cell));
-    g.rotateX(-Math.PI / 2);
-    g.translate(cx, 0, cz);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)) - drop);
-    g.computeVertexNormals();
-    return g;
-  };
-  const mesh = new THREE.Mesh(shaped(maxX - minX, maxZ - minZ, (minX + maxX) / 2, (minZ + maxZ) / 2, 6, 0),
-      withDetail(new THREE.MeshLambertMaterial({map: texture}), detail));
+  const mesh = new THREE.Mesh(campus.geometry(bounds), withDetail(new THREE.MeshLambertMaterial({map: texture}), detail));
   mesh.renderOrder = GroundLayer.LAWN;
-  const beyond = new THREE.Mesh(shaped(5000, 5000, (minX + maxX) / 2, (minZ + maxZ) / 2, 60, 0.4),
-      withDetail(new THREE.MeshLambertMaterial({color: LAWN}), detail));
-  beyond.renderOrder = GroundLayer.BEYOND;
-  mesh.add(beyond);
+  const lawn = new THREE.Mesh(beyond.geometry(bounds), withDetail(new THREE.MeshLambertMaterial({color: LAWN}), detail));
+  lawn.renderOrder = GroundLayer.BEYOND;
+  mesh.add(lawn);
   return mesh;
 }
 
 /** Draw order of the ground layers, each also pulled toward the camera a little more. */
 const GroundLayer = {BEYOND: 1, LAWN: 2, CURB: 3, PATH: 4, ROAD: 5, LINE: 6};
 /** How far each layer floats above the terrain, in meters. */
-const LIFT = {[GroundLayer.CURB]: 0.04, [GroundLayer.PATH]: 0.07, [GroundLayer.ROAD]: 0.08, [GroundLayer.LINE]: 0.1};
+const LIFT = {[GroundLayer.CURB]: 0.04, [GroundLayer.PATH]: 0.06, [GroundLayer.ROAD]: 0.08, [GroundLayer.LINE]: 0.1};
+/** How far apart overlapping paths are stacked, so one cleanly covers the other where they meet. */
+const PATH_LEVEL_STEP = 0.002;
+/** The most path levels that fit between the path and road lifts. */
+const PATH_LEVELS = 9;
+
+/**
+ * Gives each path a level, different from those of the paths it overlaps.
+ * @param {!Array<!Object>} paths
+ * @return {!Map<!Object, number>}
+ */
+function pathLevels(paths) {
+  const boxes = paths.map((w) => {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < w.p.length; i += 2) {
+      box[0] = Math.min(box[0], w.p[i] - w.w / 2);
+      box[1] = Math.min(box[1], w.p[i + 1] - w.w / 2);
+      box[2] = Math.max(box[2], w.p[i] + w.w / 2);
+      box[3] = Math.max(box[3], w.p[i + 1] + w.w / 2);
+    }
+    return box;
+  });
+  const level = new Map();
+  paths.forEach((w, i) => {
+    const taken = new Set();
+    for (let j = 0; j < i; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      if (a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3]) continue;
+      if (linesTouch(w.p, paths[j].p, (w.w + paths[j].w) / 2)) taken.add(level.get(paths[j]));
+    }
+    let k = 0;
+    while (taken.has(k) && k < PATH_LEVELS - 1) k++;
+    level.set(w, k);
+  });
+  return level;
+}
+
+/** @return {boolean} Whether two polylines come within reach of each other. */
+function linesTouch(p, q, reach) {
+  for (let i = 0; i < p.length; i += 2) {
+    if (distanceToLine(q, p[i], p[i + 1], false) < reach) return true;
+  }
+  for (let i = 0; i < q.length; i += 2) {
+    if (distanceToLine(p, q[i], q[i + 1], false) < reach) return true;
+  }
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    for (let j = 0; j + 3 < q.length; j += 2) {
+      if (segmentsCross(p.slice(i, i + 4), q.slice(j, j + 4))) return true;
+    }
+  }
+  return false;
+}
+
+/** @return {boolean} Whether segments [ax, az, bx, bz] and [cx, cz, dx, dz] cross. */
+function segmentsCross([ax, az, bx, bz], [cx, cz, dx, dz]) {
+  const side = (px, pz, qx, qz, rx, rz) => Math.sign((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
+  return side(ax, az, bx, bz, cx, cz) * side(ax, az, bx, bz, dx, dz) < 0 &&
+      side(cx, cz, dx, dz, ax, az) * side(cx, cz, dx, dz, bx, bz) < 0;
+}
 
 /**
  * Roads and paths as textured ribbons draped on the terrain, with round
  * joins, curbs along the roads, dashed center lines on the wide roads, and
  * stairs. Textures run along each ribbon, so paving lines up with its path.
+ * @param {!Array<!Object>} ways
+ * @param {!Array<!GroundGrid>} grids
+ * @param {!Array<!Tread>} steps Gets every stair tread.
  * @return {!THREE.Group}
  */
-function roadMeshes(ways, heightAt) {
-  const curb = {pos: [], uv: []};
-  const paths = {pos: [], uv: []};
-  const roads = {pos: [], uv: []};
+function roadMeshes(ways, grids, steps) {
+  const groundAt = (x, z) => grids[0].heightAt(x, z);
+  const level = pathLevels(ways.filter((w) => PATHS.has(w.t) && w.t !== 'steps'));
+  const curb = [];
+  const paths = Array.from({length: Math.max(0, ...level.values()) + 1}, () => []);
+  const roads = [];
   const lines = [];
   const treads = [];
-  const risers = [];
+  const walls = [];
   for (const w of ways) {
     const path = PATHS.has(w.t);
-    if (!path) ribbon(curb, w.p, w.w + 1.2, heightAt, LIFT[GroundLayer.CURB], 4, 4);
-    if (w.t === 'steps') stairs(treads, risers, densify(w.p, 3), w.w, heightAt);
-    else if (path) ribbon(paths, w.p, w.w, heightAt, LIFT[GroundLayer.PATH], 1.6, 0);
-    else ribbon(roads, w.p, w.w, heightAt, LIFT[GroundLayer.ROAD], 9, 9);
-    if (w.w >= 10) dashes(lines, densify(w.p, 3), 0.28, 3, 3, heightAt);
+    if (!path) ribbon(curb, w.p, w.w + 1.2, 4, 4);
+    if (w.t === 'steps') stairs(treads, walls, steps, w.p, w.w, groundAt);
+    else if (path) ribbon(paths[level.get(w)], w.p, w.w, 1.6, 0);
+    else ribbon(roads, w.p, w.w, 9, 9);
+    if (w.w >= 10) dashes(lines, w.p, 0.28, 3, 3);
   }
   const group = new THREE.Group();
-  const layer = (pos, uv, material, order) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, material);
+  const layer = (pos, uv, material, order, normal = null) => {
+    const mesh = new THREE.Mesh(flatGeometry(pos, uv, normal), material);
     mesh.renderOrder = order;
     group.add(mesh);
   };
@@ -309,41 +705,33 @@ function roadMeshes(ways, heightAt) {
   const flat = (order, options) => new THREE.MeshLambertMaterial({
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 * order, ...options,
   });
-  layer(curb.pos, curb.uv, flat(GroundLayer.CURB, {color: '#b9b2a6'}), GroundLayer.CURB);
-  layer(paths.pos, paths.uv, flat(GroundLayer.PATH, {map: pavingTexture()}), GroundLayer.PATH);
-  layer(roads.pos, roads.uv, flat(GroundLayer.ROAD, {map: asphaltTexture()}), GroundLayer.ROAD);
-  layer(lines, planar(lines, (x, y, z) => [x / 4, -z / 4]), flat(GroundLayer.LINE, {color: '#e9c440'}), GroundLayer.LINE);
+  const draped = (tris, material, order) => {
+    const {pos, uv, normal} = drape(tris, grids, LIFT[order]);
+    layer(pos, uv, material, order, normal);
+  };
+  draped(curb, flat(GroundLayer.CURB, {color: '#b9b2a6'}), GroundLayer.CURB);
+  const paving = {pos: [], uv: [], normal: []};
+  paths.forEach((polys, k) => drape(polys, grids, LIFT[GroundLayer.PATH] + k * PATH_LEVEL_STEP, paving));
+  layer(paving.pos, paving.uv, flat(GroundLayer.PATH, {map: pavingTexture()}), GroundLayer.PATH, paving.normal);
+  draped(roads, flat(GroundLayer.ROAD, {map: asphaltTexture()}), GroundLayer.ROAD);
+  draped(lines, flat(GroundLayer.LINE, {color: '#e9c440'}), GroundLayer.LINE);
   const stone = limestoneTexture();
   layer(treads, planar(treads, (x, y, z) => [x / 1.6, -z / 1.6]), flat(GroundLayer.PATH, {map: stone}), GroundLayer.PATH);
-  layer(risers, planar(risers, (x, y, z) => [(x + z) / 1.6, y / 0.6]), flat(GroundLayer.PATH, {map: stone, color: '#cfc6b4',
+  layer(walls, planar(walls, (x, y, z) => [(x + z) / 1.6, y / 0.6]), flat(GroundLayer.PATH, {map: stone, color: '#cfc6b4',
     side: THREE.DoubleSide}), GroundLayer.PATH);
   return group;
 }
 
-/** @return {!Array<number>} The polyline with no segment longer than max. */
-function densify(p, max) {
-  const out = [p[0], p[1]];
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
-    const pieces = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / max));
-    for (let k = 1; k <= pieces; k++) out.push(ax + (bx - ax) * k / pieces, az + (bz - az) * k / pieces);
-  }
-  return out;
-}
-
 /**
- * Appends a polyline of the given width as triangles draped on the terrain,
- * with round joins at its mapped vertices, and texture coordinates that run
- * along it.
- * @param {{pos: !Array<number>, uv: !Array<number>}} out
+ * Appends a polyline of the given width as flat polygons, with round joins
+ * at its mapped vertices, and texture coordinates that run along it.
+ * @param {!Array<!Array<!Array<number>>>} out Polygons of corners [x, z, u, v].
  * @param {!Array<number>} mapped The polyline as mapped.
  * @param {number} width
- * @param {function(number, number): number} heightAt
- * @param {number} lift Height above the terrain.
  * @param {number} along Meters per texture tile along the line.
  * @param {number} across Meters per tile across it, or 0 to fit one tile to the width.
  */
-function ribbon(out, mapped, width, heightAt, lift, along, across) {
+function ribbon(out, mapped, width, along, across) {
   const h = width / 2;
   // Distance along the line at each mapped vertex, and the line's direction there.
   const dist = [0];
@@ -358,30 +746,15 @@ function ribbon(out, mapped, width, heightAt, lift, along, across) {
   dirs.push(dirs[dirs.length - 1] || [1, 0]);
   // Across is measured from the left edge, which takes v = 0.
   const vOf = (side) => (across ? (h - side) / across : (h - side) / width);
-  const vertex = (x, z, u, v) => {
-    out.pos.push(x, heightAt(x, z) + lift, z);
-    out.uv.push(u, v);
-  };
   for (let i = 0; i + 3 < mapped.length; i += 2) {
     const [ux, uz] = dirs[i / 2];
     const nx = -uz;
     const nz = ux;
-    const segment = dist[i / 2 + 1] - dist[i / 2];
-    const pieces = Math.max(1, Math.ceil(segment / 3));
-    for (let k = 0; k < pieces; k++) {
-      const s0 = dist[i / 2] + segment * k / pieces;
-      const s1 = dist[i / 2] + segment * (k + 1) / pieces;
-      const x0 = mapped[i] + ux * (s0 - dist[i / 2]);
-      const z0 = mapped[i + 1] + uz * (s0 - dist[i / 2]);
-      const x1 = mapped[i] + ux * (s1 - dist[i / 2]);
-      const z1 = mapped[i + 1] + uz * (s1 - dist[i / 2]);
-      const corners = [[x0 + nx * h, z0 + nz * h, s0, h], [x1 + nx * h, z1 + nz * h, s1, h],
-        [x1 - nx * h, z1 - nz * h, s1, -h], [x0 - nx * h, z0 - nz * h, s0, -h]];
-      for (const c of [0, 1, 2, 0, 2, 3]) {
-        const [x, z, s, side] = corners[c];
-        vertex(x, z, s / along, vOf(side));
-      }
-    }
+    const [x0, z0, x1, z1] = mapped.slice(i, i + 4);
+    const [s0, s1] = [dist[i / 2], dist[i / 2 + 1]];
+    out.push([[x0 + nx * h, z0 + nz * h, s0, h], [x1 + nx * h, z1 + nz * h, s1, h],
+      [x1 - nx * h, z1 - nz * h, s1, -h], [x0 - nx * h, z0 - nz * h, s0, -h]]
+        .map(([x, z, s, side]) => [x, z, s / along, vOf(side)]));
   }
   // Round joins at the mapped vertices, textured to continue the ribbon.
   for (let i = 0; i < mapped.length; i += 2) {
@@ -393,54 +766,78 @@ function ribbon(out, mapped, width, heightAt, lift, along, across) {
       const oz = Math.sin(a) * h;
       return [cx + ox, cz + oz, (dist[i / 2] + ox * ux + oz * uz) / along, vOf(ox * -uz + oz * ux)];
     };
-    for (let k = 0; k < sides; k++) {
-      vertex(cx, cz, dist[i / 2] / along, vOf(0));
-      vertex(...at((k + 1) / sides * Math.PI * 2));
-      vertex(...at(k / sides * Math.PI * 2));
-    }
+    const join = [];
+    for (let k = sides; k > 0; k--) join.push(at(k / sides * Math.PI * 2));
+    out.push(join);
   }
 }
 
+/** How much each stair step rises, and how deep its treads are, in meters. */
+const RISE = 0.15;
+const RUN = 0.4;
+/** How far stair treads keep above the ground, clear of the paths meeting them. */
+const STAIR_CLEARANCE = 0.09;
+
 /**
- * Appends a flight of stairs along a polyline: level treads every 0.4 m,
- * each at the higher end's height so none sinks into the slope, with risers
- * between them.
+ * Appends a flight of stone stairs along a polyline: even steps wherever the
+ * ground climbs, with landings between them, every tread clear of the ground
+ * under it, and stone sides down to the ground.
+ * @param {!Array<number>} treads
+ * @param {!Array<number>} walls Risers and sides.
+ * @param {!Array<!Tread>} tops Gets each tread's outline and height.
+ * @param {!Array<number>} p The polyline.
+ * @param {number} width
+ * @param {function(number, number): number} groundAt
  */
-function stairs(treads, risers, p, width, heightAt) {
-  const RUN = 0.4;
+function stairs(treads, walls, tops, p, width, groundAt) {
   const h = width / 2;
+  const pieces = [];
   for (let i = 0; i + 3 < p.length; i += 2) {
-    const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+    const [ax, az, bx, bz] = p.slice(i, i + 4);
     const len = Math.hypot(bx - ax, bz - az);
     if (!len) continue;
-    const ux = (bx - ax) / len;
-    const uz = (bz - az) / len;
-    const nx = -uz * h;
-    const nz = ux * h;
-    const steps = Math.max(1, Math.round(len / RUN));
-    for (let k = 0; k < steps; k++) {
-      const s0 = len * k / steps;
-      const s1 = len * (k + 1) / steps;
-      const x0 = ax + ux * s0;
-      const z0 = az + uz * s0;
-      const x1 = ax + ux * s1;
-      const z1 = az + uz * s1;
-      const h0 = heightAt(x0, z0);
-      const h1 = heightAt(x1, z1);
-      const y = Math.max(h0, h1) + 0.06;
-      treads.push(x0 + nx, y, z0 + nz, x1 + nx, y, z1 + nz, x1 - nx, y, z1 - nz,
-          x0 + nx, y, z0 + nz, x1 - nx, y, z1 - nz, x0 - nx, y, z0 - nz);
-      // The riser faces down the slope, at the tread's lower edge.
-      const [rx, rz, low] = h1 > h0 ? [x0, z0, Math.min(h0, h1) - 0.1] : [x1, z1, Math.min(h0, h1) - 0.1];
-      risers.push(rx + nx, low, rz + nz, rx - nx, low, rz - nz, rx - nx, y, rz - nz,
-          rx + nx, low, rz + nz, rx - nx, y, rz - nz, rx + nx, y, rz + nz);
+    const nx = -(bz - az) / len * h;
+    const nz = (bx - ax) / len * h;
+    const count = Math.max(1, Math.round(len / RUN));
+    for (let k = 0; k < count; k++) {
+      const [x0, z0] = [ax + (bx - ax) * k / count, az + (bz - az) * k / count];
+      const [x1, z1] = [ax + (bx - ax) * (k + 1) / count, az + (bz - az) * (k + 1) / count];
+      // Left start, left end, right end, right start.
+      const corners = [[x0 + nx, z0 + nz], [x1 + nx, z1 + nz], [x1 - nx, z1 - nz], [x0 - nx, z0 - nz]];
+      let top = -Infinity;
+      for (const [x, z] of [...corners, [x0, z0], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]]) {
+        top = Math.max(top, groundAt(x, z));
+      }
+      pieces.push({corners, top, y: 0});
     }
   }
+  if (!pieces.length) return;
+  // Climb from the lower end, changing level only by whole steps.
+  const climb = pieces[0].top <= pieces[pieces.length - 1].top ? pieces : pieces.slice().reverse();
+  let y = climb[0].top + STAIR_CLEARANCE;
+  for (const piece of climb) {
+    const need = piece.top + STAIR_CLEARANCE;
+    if (need > y) y += Math.ceil((need - y) / RISE - 1e-6) * RISE;
+    else y -= Math.floor((y - need) / RISE) * RISE;
+    piece.y = y;
+  }
+  const wall = ([ax, az], [bx, bz], aLow, bLow, aTop, bTop) => {
+    walls.push(ax, aLow, az, bx, bLow, bz, bx, bTop, bz, ax, aLow, az, bx, bTop, bz, ax, aTop, az);
+  };
+  const below = ([x, z]) => groundAt(x, z) - 0.1;
+  pieces.forEach(({corners: [a, b, c, d], y}, k) => {
+    treads.push(a[0], y, a[1], b[0], y, b[1], c[0], y, c[1], a[0], y, a[1], c[0], y, c[1], d[0], y, d[1]);
+    tops.push({corners: [a, b, c, d], y});
+    wall(a, b, below(a), below(b), y, y);
+    wall(d, c, below(d), below(c), y, y);
+    const before = k ? pieces[k - 1].y : -Infinity;
+    if (before !== y) wall(d, a, Math.max(before, below(d)), Math.max(before, below(a)), y, y);
+    if (k === pieces.length - 1) wall(c, b, below(c), below(b), y, y);
+  });
 }
 
 /** Appends dashes along a polyline: on for one length, off for another. */
-function dashes(out, p, width, on, off, heightAt) {
-  const lift = LIFT[GroundLayer.LINE];
+function dashes(out, p, width, on, off) {
   let phase = 0;
   for (let i = 0; i + 3 < p.length; i += 2) {
     const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
@@ -460,10 +857,7 @@ function dashes(out, p, width, on, off, heightAt) {
         const z0 = az + uz * s;
         const x1 = ax + ux * (s + step);
         const z1 = az + uz * (s + step);
-        const y0 = heightAt(x0, z0) + lift;
-        const y1 = heightAt(x1, z1) + lift;
-        out.push(x0 + nx, y0, z0 + nz, x1 + nx, y1, z1 + nz, x1 - nx, y1, z1 - nz,
-            x0 + nx, y0, z0 + nz, x1 - nx, y1, z1 - nz, x0 - nx, y0, z0 - nz);
+        out.push([[x0 + nx, z0 + nz, 0, 0], [x1 + nx, z1 + nz, 0, 0], [x1 - nx, z1 - nz, 0, 0], [x0 - nx, z0 - nz, 0, 0]]);
       }
       s += step;
       phase += step;
@@ -700,6 +1094,59 @@ function extend(p, by) {
   [out[0], out[1]] = stretch(0, 1, 2, 3);
   [out[n - 2], out[n - 1]] = stretch(n - 2, n - 1, n - 4, n - 3);
   return out;
+}
+
+/** How far short of another way a path may stop and still be joined to it, in meters. */
+const LINK_GAP = 6;
+
+/**
+ * Short paths across the grass where a path on campus stops just short of
+ * another way, so walks meet the paths and roads they lead to.
+ * @param {!Array<!Object>} ways
+ * @param {!Array<number>} bounds
+ * @return {!Array<!Object>}
+ */
+function pathLinks(ways, [minX, minZ, maxX, maxZ]) {
+  const boxes = ways.map((w) => {
+    const xs = w.p.filter((v, i) => i % 2 === 0);
+    const zs = w.p.filter((v, i) => i % 2 === 1);
+    return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  });
+  const links = [];
+  ways.forEach((w, i) => {
+    if (!PATHS.has(w.t)) return;
+    for (const e of [0, w.p.length - 2]) {
+      const [x, z] = [w.p[e], w.p[e + 1]];
+      if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
+      let best = null;
+      ways.forEach((o, j) => {
+        const box = boxes[j];
+        const reach = w.w / 2 + o.w / 2 + LINK_GAP;
+        if (j === i || x < box[0] - reach || x > box[2] + reach || z < box[1] - reach || z > box[3] + reach) return;
+        const near = nearestOnLine(o.p, x, z);
+        const gap = near.d - o.w / 2 - w.w / 2;
+        if (!best || gap < best.gap) best = {gap, x: near.x, z: near.z};
+      });
+      if (best && best.gap > 0 && best.gap < LINK_GAP) {
+        links.push({t: 'footway', w: Math.min(w.w, 3), p: [x, z, best.x, best.z]});
+      }
+    }
+  });
+  return links;
+}
+
+/** @return {{d: number, x: number, z: number}} The point on a polyline nearest (x, z), and how far. */
+function nearestOnLine(p, x, z) {
+  let best = {d: Infinity, x, z};
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const [ax, az, bx, bz] = p.slice(i, i + 4);
+    const lenSq = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / lenSq));
+    const [nx, nz] = [ax + (bx - ax) * t, az + (bz - az) * t];
+    const d = Math.hypot(x - nx, z - nz);
+    if (d < best.d) best = {d, x: nx, z: nz};
+  }
+  return best;
 }
 
 /** @return {{x: number, z: number}} */
