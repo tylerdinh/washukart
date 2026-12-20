@@ -46,20 +46,22 @@ function gantry(track, heightAt) {
   group.rotation.y = -Math.atan2(track.tz[0], track.tx[0]);
   const HALF = 7;
 
+  // A sponsor-style banner: deep blue, checkered edges, yellow italic caps.
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 64;
+  c.width = 1024;
+  c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#c8102e';
-  g.fillRect(0, 0, 512, 64);
-  for (let i = 0; i < 64; i++) {
-    g.fillStyle = (i + Math.floor(i / 32)) % 2 ? '#111' : '#fff';
-    g.fillRect((i % 32) * 16, i < 32 ? 0 : 56, 16, 8);
+  g.fillStyle = '#18306e';
+  g.fillRect(0, 0, 1024, 128);
+  for (let i = 0; i < 128; i++) {
+    g.fillStyle = (i + Math.floor(i / 64)) % 2 ? '#111' : '#fff';
+    g.fillRect((i % 64) * 16, i < 64 ? 0 : 112, 16, 16);
   }
-  g.fillStyle = '#fff';
-  g.font = 'bold 34px sans-serif';
+  g.fillStyle = '#f2d031';
+  g.font = 'italic 800 72px "Barlow Condensed", sans-serif';
   g.textAlign = 'center';
-  g.fillText('WASHU KART  ·  START / FINISH', 256, 44);
+  g.textBaseline = 'middle';
+  g.fillText('START / FINISH', 512, 66);
   const banner = new THREE.CanvasTexture(c);
   banner.colorSpace = THREE.SRGBColorSpace;
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, 1.75),

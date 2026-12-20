@@ -6,11 +6,11 @@
 import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
-import {play, setEngine, setScreech, startAudio, toggleMute} from './audio.js';
+import {isMuted, play, setEngine, setScreech, startAudio, toggleMute} from './audio.js';
 import {buildCourse} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
-import {CHARACTERS, Kart} from './kart.js';
+import {CHARACTERS, DRIFT_TIERS, Kart, SPARK_COLORS} from './kart.js';
 import {duckMusic, playMusic, setMusicTempo} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
@@ -65,8 +65,8 @@ scene.add(sun);
 let Racer;
 
 const state = {
-  /** menu, free, countdown, race, results or paused. */
-  mode: 'menu',
+  /** title, menu, free, countdown, race, results or paused. */
+  mode: 'title',
   /** The mode to go back to from the pause menu. */
   resume: 'free',
   world: null,
@@ -98,8 +98,17 @@ const state = {
   laps: [],
   wrongWay: 0,
   lastPlace: 0,
-  towerKey: '',
+  /** The standings last frame, to spot overtakes. */
+  lastOrder: [],
+  /** The race minimap's fit: scale and offset from map meters to canvas pixels. */
+  mapFit: null,
 };
+
+/** Chevrons on the drift-charge rail. */
+const CHEVRONS = 9;
+/** Ghosting strength at full speed, and extra while boosting. */
+const GHOST_SPEED = 0.45;
+const GHOST_BOOST = 0.15;
 
 /** Sizes the drawing buffer to a fixed low height, matching the window's shape. */
 function resize() {
@@ -120,6 +129,8 @@ async function load() {
     fetch('src/terrain.json').then((r) => r.json()),
     fetch('src/route.json').then((r) => r.json()),
   ]);
+  // The start banner is lettered in the HUD face, so it must be loaded first.
+  await document.fonts.load('italic 800 72px "Barlow Condensed"').catch(() => {});
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize);
   state.world = world;
   scene.add(world.group);
@@ -145,10 +156,56 @@ async function load() {
     r.driver = new Driver(r, state.route, CPU_SKILL[i], CPU_LANES[i]);
   });
   placeAtSpawn();
+  fitRouteMap();
+  drawPreviews();
+  buildMeters();
   document.body.classList.add('ready');
+  $('press').textContent = prefersTouch() ? 'Tap to start' : 'Press Enter';
   $('attribution').textContent = `Map ${campus.attribution}. ${terrain.attribution}.`;
   showBest();
-  if (localStorage.getItem('washukart.muted') === '1') $('mute').textContent = 'Sound off';
+  showSound();
+}
+
+/** Fits the whole race route into the minimap canvas, with a margin. */
+function fitRouteMap() {
+  const t = state.route;
+  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < t.count; i++) {
+    x0 = Math.min(x0, t.x[i]);
+    x1 = Math.max(x1, t.x[i]);
+    z0 = Math.min(z0, t.z[i]);
+    z1 = Math.max(z1, t.z[i]);
+  }
+  const size = $('minimap').width;
+  const scale = (size - 24) / Math.max(x1 - x0, z1 - z0);
+  state.mapFit = {scale, ox: (size - (x1 - x0) * scale) / 2 - x0 * scale, oz: (size - (z1 - z0) * scale) / 2 - z0 * scale};
+}
+
+/** Draws the menu's course outline and campus snapshot. */
+function drawPreviews() {
+  const t = state.route;
+  const f = state.mapFit;
+  const k = 200 / $('minimap').width;
+  let d = '';
+  for (let i = 0; i < t.count; i += 2) {
+    d += `${i ? 'L' : 'M'}${((t.x[i] * f.scale + f.ox) * k).toFixed(1)},${((t.z[i] * f.scale + f.oz) * k).toFixed(1)} `;
+  }
+  $('route-preview').querySelector('path').setAttribute('d', `${d}Z`);
+  $('route-length').textContent = `${(t.length / 1000).toFixed(1)} km, ${LAPS} laps`;
+  const c = /** @type {!HTMLCanvasElement} */ ($('campus-preview'));
+  const g = c.getContext('2d');
+  const ground = state.world.ground;
+  // The main campus, from the athletic fields to Brookings.
+  const s = state.world.pxPerM;
+  const [minX, minZ] = state.world.bounds;
+  g.drawImage(ground, (-600 - minX) * s, (-460 - minZ) * s, 1100 * s, 635 * s, 0, 0, c.width, c.height);
+}
+
+/** Builds the race-progress markers and the drift-charge chevrons. */
+function buildMeters() {
+  $('progress').innerHTML = state.racers.map((r) =>
+    `<i class="${r.isPlayer ? 'you' : ''}" style="--c:${r.kart.character.kart}"></i>`).join('');
+  $('charge').innerHTML = '<i></i>'.repeat(CHEVRONS);
 }
 
 /** Puts the player in front of Brookings for free driving. */
@@ -159,6 +216,7 @@ function placeAtSpawn() {
   k.sync(0);
   state.cameraYaw = k.heading;
   placeCamera(1);
+  post.resetHistory();
 }
 
 /** Hides menus and shows the HUD for a mode. */
@@ -166,7 +224,7 @@ function enter(mode) {
   startAudio();
   duckMusic(false);
   state.mode = mode;
-  for (const id of ['menu', 'results', 'pause']) $(id).hidden = true;
+  for (const id of ['title', 'menu', 'results', 'pause']) $(id).hidden = true;
   $('hud').hidden = false;
   document.body.classList.toggle('touch', prefersTouch());
   document.body.classList.toggle('racing', mode !== 'free');
@@ -213,9 +271,9 @@ function startRace() {
   playMusic(null);
   state.lastLap = 0;
   state.lastCount = null;
-  Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0, towerKey: '',
+  Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0, lastOrder: [],
     cameraYaw: state.player.kart.heading});
-  $('splits').innerHTML = '';
+  post.resetHistory();
   $('lights').className = 'lights on';
   for (const light of $('lights').children) light.className = '';
   for (const r of state.racers) r.kart.sync(0);
@@ -238,21 +296,30 @@ function togglePause() {
   clearPresses();
 }
 
-/** Goes back to the title menu. */
+/** Goes to the main menu, from the title screen or after a race. */
 function toMenu() {
   duckMusic(false);
   playMusic('menu');
   state.mode = 'menu';
-  for (const id of ['hud', 'results', 'pause']) $(id).hidden = true;
+  for (const id of ['title', 'hud', 'results', 'pause']) $(id).hidden = true;
   $('menu').hidden = false;
   document.body.classList.remove('racing');
   showBest();
+  clearPresses();
+}
+
+/** Goes back to the title screen. */
+function toTitle() {
+  state.mode = 'title';
+  $('menu').hidden = true;
+  $('title').hidden = false;
+  clearPresses();
 }
 
 /** Shows the best race time on the menu. */
 function showBest() {
   const best = Number(localStorage.getItem(BEST_KEY));
-  $('best').textContent = best ? `Best: ${formatTime(best)}` : '';
+  $('best').textContent = best ? ledTime(best) : '--:--.--';
 }
 
 /**
@@ -308,7 +375,7 @@ function step(controls) {
       } else {
         play(event);
         state.shake = Math.max(state.shake, 0.5);
-        flash('Spun out!');
+        ticker('Spun out', true);
       }
     });
   }
@@ -321,7 +388,7 @@ function step(controls) {
     if (kart === state.player.kart) {
       play(speed > 12 ? 'hit' : 'bump');
       state.shake = Math.max(state.shake, speed > 12 ? 0.5 : 0.25);
-      flash(scooter ? 'You hit an e-scooter!' : 'You hit an e-biker!');
+      ticker(scooter ? 'You hit an e-scooter!' : 'You hit an e-biker!', true);
     }
   });
 }
@@ -335,8 +402,15 @@ function playerEvents(events) {
     } else if (e === 'land') {
       play('land');
       state.shake = Math.max(state.shake, 0.12);
-    } else if (e === 'hop' || e === 'tier' || e === 'boost') {
+    } else if (e === 'hop' || e === 'tier') {
       play(e);
+    } else if (e === 'boost') {
+      play(e);
+      sparkle(state.player.kart);
+    } else if (e.startsWith('turbo')) {
+      pill(['Drift boost', 'Big drift boost', 'Max drift boost'][Number(e.slice(5)) - 1]);
+    } else if (e === 'spin') {
+      state.shake = Math.max(state.shake, 0.4);
     }
   }
 }
@@ -346,23 +420,46 @@ function completeLap() {
   const time = state.raceTime - state.lapStart;
   state.lapStart = state.raceTime;
   state.laps.push(time);
-  const best = Math.min(...state.laps);
-  $('splits').innerHTML = state.laps.map((t, i) =>
-    `<li class="${t === best && state.laps.length > 1 ? 'best' : ''}">Lap ${i + 1}  ${formatTime(t)}</li>`).join('');
   play('lap');
-  if (state.laps.length === LAPS - 1) callout(`Lap ${state.laps.length}  ${formatTime(time)}`);
+  ticker(`Lap ${state.laps.length}  ${formatTime(time)}`);
 }
 
 /**
- * Shows a smaller line of text above the middle of the screen.
+ * Shows what just earned the player something, in a green pill.
  * @param {string} text
  */
-function callout(text) {
-  const el = $('callout');
+function pill(text) {
+  restart($('pill'), text);
+}
+
+/**
+ * Shows a smaller event line at the bottom of the screen.
+ * @param {string} text
+ * @param {boolean=} bad Whether it cost the player, which shows it in red.
+ */
+function ticker(text, bad = false) {
+  const el = $('ticker');
+  el.classList.toggle('bad', bad);
+  restart(el, text);
+}
+
+/** Sets an element's text and replays its show animation. */
+function restart(el, text) {
   el.textContent = text;
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
+}
+
+/** A burst of glitter around a kart as a boost kicks in. */
+function sparkle(k) {
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = 3 + Math.random() * 5;
+    particles.spark({x: k.x, y: k.y + 0.8, z: k.z, vx: k.vx * 0.8 + Math.cos(a) * v, vy: 1 + Math.random() * 4,
+      vz: k.vz * 0.8 + Math.sin(a) * v, gravity: 6, drag: 1.5, life: 0.5 + Math.random() * 0.4,
+      size: 0.35 + Math.random() * 0.3, color: ['#ffffff', '#ff9ad5', '#ffd84a', '#9ad8ff'][i % 4]});
+  }
 }
 
 /**
@@ -386,9 +483,12 @@ function navigateMenu() {
   }
 }
 
-/** Highlights one menu entry and clears its siblings. */
+/** Highlights one menu entry, clears its siblings, and shows its preview. */
 function select(button) {
   for (const b of button.parentElement.children) b.classList.toggle('selected', b === button);
+  const pane = button.dataset.pane;
+  if (!pane) return;
+  for (const p of document.querySelectorAll('.preview .pane')) p.hidden = p.dataset.pane !== pane;
 }
 
 /** Records a racer crossing the finish line for the last time. */
@@ -399,8 +499,8 @@ function finish(r) {
   playMusic(null);
   setTimeout(() => state.mode === 'results' && playMusic('menu'), 2800);
   const place = standings(state.racers, state.route).indexOf(r) + 1;
-  flash(place === 1 ? 'You win!' : 'Finish!', 3);
-  callout(`${ordinal(place)} place  ·  ${formatTime(r.finishTime)}`);
+  flash(place === 1 ? 'You win!' : 'Finish', 3);
+  ticker(`${ordinal(place)} place in ${formatTime(r.finishTime)}`);
   const best = Number(localStorage.getItem(BEST_KEY));
   if (!best || r.finishTime < best) localStorage.setItem(BEST_KEY, String(r.finishTime));
   track(`race-finish/${place}`);
@@ -412,6 +512,7 @@ function useItem(r) {
   const item = state.items.use(r);
   // An espresso's boost sounds through the kart's own boost event.
   if (item && item !== 'espresso' && r.isPlayer) play('throw');
+  if (item && r.isPlayer) ticker({espresso: 'Espresso', tray: 'Tray thrown', spill: 'Soda spilled'}[item]);
 }
 
 /** Shows the results card, and keeps it current as CPU racers finish. */
@@ -426,12 +527,21 @@ function showResults() {
 
 function renderResults() {
   const rows = standings(state.racers, state.route).map((r, i) => {
-    const time = r.finishTime != null ? formatTime(r.finishTime) : 'racing…';
-    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}</span><span>${time}</span></li>`;
+    const time = r.finishTime != null ? `<span class="led">${ledTime(r.finishTime)}</span>` : '<span>Racing</span>';
+    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}</span>${time}</li>`;
   });
   $('results-list').innerHTML = rows.join('');
   const best = Number(localStorage.getItem(BEST_KEY));
   $('results-best').textContent = best ? `Your best: ${formatTime(best)}` : '';
+}
+
+/**
+ * Formats seconds for the LED face, which needs a fixed width: mm:ss.cc.
+ * @param {number} t
+ * @return {string}
+ */
+function ledTime(t) {
+  return formatTime(t).padStart(8, '0');
 }
 
 /**
@@ -462,20 +572,28 @@ function placeCamera(blend, dt = 0) {
   const lag = k.drifting ? 9 : 8;
   state.cameraYaw += blend === 1 ? turn : turn * Math.min(1, dt * lag);
   const yaw = state.cameraYaw;
-  const back = 6.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0);
+  let back = 7.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0);
+  // Pull in short of any wall behind the kart, so the camera never ends up
+  // inside a building.
+  for (let d = 1; d <= back; d += 0.5) {
+    if (state.world.blocked(k.x - Math.cos(yaw) * d, k.z - Math.sin(yaw) * d, 0.6)) {
+      back = Math.max(2, d - 0.6);
+      break;
+    }
+  }
   const cx = k.x - Math.cos(yaw) * back;
   const cz = k.z - Math.sin(yaw) * back;
   // Never dip below the ground behind the kart on a slope.
   const floor = state.world.heightAt(cx, cz) + 1.2;
   camera.position.x += (cx - camera.position.x) * blend;
   camera.position.z += (cz - camera.position.z) * blend;
-  camera.position.y += (Math.max(k.y + 3.1, floor) - camera.position.y) * blend;
+  camera.position.y += (Math.max(k.y + 3.9, floor) - camera.position.y) * blend;
   state.shake = Math.max(0, state.shake - dt * 2.2);
   const jolt = state.shake * state.shake;
   // Look ahead along the camera's own heading, so a drifting kart stays
   // centered and shows its angle.
-  camera.lookAt(k.x + Math.cos(yaw) * 6 + (Math.random() - 0.5) * jolt, k.y + 1.5 + (Math.random() - 0.5) * jolt,
-      k.z + Math.sin(yaw) * 6 + (Math.random() - 0.5) * jolt);
+  camera.lookAt(k.x + Math.cos(yaw) * 7 + (Math.random() - 0.5) * jolt, k.y + 1.3 + (Math.random() - 0.5) * jolt,
+      k.z + Math.sin(yaw) * 7 + (Math.random() - 0.5) * jolt);
   // In portrait, widen the view so the road ahead still fits side to side.
   const base = camera.aspect >= 1 ? 66 :
     Math.min(100, 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(70) / 2) / camera.aspect) * 180 / Math.PI);
@@ -484,156 +602,63 @@ function placeCamera(blend, dt = 0) {
   camera.updateProjectionMatrix();
 }
 
+/** Shows the speed and the race clock, the speed in yellow while boosting. */
+function drawReadout() {
+  const r = state.player;
+  const k = r.kart;
+  const kmh = String(Math.round(k.speed * 3.6));
+  const value = $('speed-value');
+  if (value.textContent !== kmh) value.textContent = kmh;
+  value.parentElement.parentElement.classList.toggle('boost', k.boosting);
+  if (state.mode !== 'free') $('time-total').textContent = formatTime(r.finishTime ?? state.raceTime);
+}
+
 /**
- * Draws a speedometer in a chrome bezel: an arc that fills with speed, a red
- * zone near the top, a needle, and the speed in km/h in chrome numerals. It
- * glows while boosting.
+ * Lights chevrons up the charge rail: climbing through the tier colors while
+ * a drift charges, and draining while the boost it earned runs.
  */
-function drawGauge() {
-  const c = /** @type {!HTMLCanvasElement} */ ($('gauge'));
-  const g = c.getContext('2d');
+function drawCharge() {
   const k = state.player.kart;
-  const kmh = k.speed * 3.6;
-  const max = 140;
-  const cx = c.width / 2;
-  const cy = c.height - 14;
-  const r = 96;
-  const from = Math.PI * 0.95;
-  const to = Math.PI * 2.05;
-  const angle = (v) => from + (to - from) * Math.min(1, v / max);
-  g.clearRect(0, 0, c.width, c.height);
-  g.lineCap = 'butt';
-  // Bezel and face.
-  const bezel = g.createLinearGradient(0, cy - r, 0, cy);
-  bezel.addColorStop(0, '#ffffff');
-  bezel.addColorStop(0.45, '#c9d5e3');
-  bezel.addColorStop(0.5, '#5d6e86');
-  bezel.addColorStop(1, '#dfe8f2');
-  g.lineWidth = 26;
-  g.strokeStyle = '#0b1222';
-  g.beginPath();
-  g.arc(cx, cy, r, from - 0.06, to + 0.06);
-  g.stroke();
-  g.lineWidth = 22;
-  g.strokeStyle = bezel;
-  g.beginPath();
-  g.arc(cx, cy, r, from - 0.05, to + 0.05);
-  g.stroke();
-  g.lineWidth = 14;
-  g.strokeStyle = '#101830';
-  g.beginPath();
-  g.arc(cx, cy, r, from, to);
-  g.stroke();
-  g.strokeStyle = 'rgba(255, 40, 60, 0.55)';
-  g.beginPath();
-  g.arc(cx, cy, r, angle(110), to);
-  g.stroke();
-  // The speed itself.
-  const fill = g.createLinearGradient(cx - r, 0, cx + r, 0);
-  fill.addColorStop(0, '#7fd8ff');
-  fill.addColorStop(0.6, '#ffd84a');
-  fill.addColorStop(1, '#ff3f3f');
-  g.strokeStyle = k.boosting ? '#ff9a2a' : fill;
-  g.shadowColor = k.boosting ? '#ff9a2a' : '#7fd8ff';
-  g.shadowBlur = k.boosting ? 18 : 8;
-  g.lineWidth = 9;
-  g.beginPath();
-  g.arc(cx, cy, r, from, angle(kmh));
-  g.stroke();
-  g.shadowBlur = 0;
-  g.fillStyle = '#fff';
-  g.font = 'italic 700 11px "DM Sans", sans-serif';
-  g.textAlign = 'center';
-  for (let v = 0; v <= max; v += 20) {
-    const a = angle(v);
-    g.strokeStyle = '#fff';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(cx + Math.cos(a) * (r - 9), cy + Math.sin(a) * (r - 9));
-    g.lineTo(cx + Math.cos(a) * (r - 18), cy + Math.sin(a) * (r - 18));
-    g.stroke();
-    g.fillText(String(v), cx + Math.cos(a) * (r - 28), cy + Math.sin(a) * (r - 28) + 4);
+  let lit = 0;
+  let color = SPARK_COLORS[0];
+  if (k.drifting) {
+    lit = Math.min(CHEVRONS, Math.floor(k.driftTime / DRIFT_TIERS[2] * CHEVRONS));
+    color = SPARK_COLORS[Math.max(0, k.driftTier - 1)];
+  } else if (k.boosting) {
+    lit = Math.ceil(Math.min(1, k.boostTime / 1.5) * CHEVRONS);
+    color = '#ffb13b';
   }
-  g.strokeStyle = '#ff2a3a';
-  g.shadowColor = '#ff2a3a';
-  g.shadowBlur = 6;
-  g.lineWidth = 4;
-  g.beginPath();
-  g.moveTo(cx, cy);
-  g.lineTo(cx + Math.cos(angle(kmh)) * (r - 10), cy + Math.sin(angle(kmh)) * (r - 10));
-  g.stroke();
-  g.shadowBlur = 0;
-  // Chrome numerals.
-  const digits = g.createLinearGradient(0, cy - 50, 0, cy - 12);
-  digits.addColorStop(0, '#ffffff');
-  digits.addColorStop(0.45, '#e8eef6');
-  digits.addColorStop(0.5, '#8d9db3');
-  digits.addColorStop(1, '#ffffff');
-  g.font = 'italic 700 40px "DM Sans", sans-serif';
-  g.lineWidth = 6;
-  g.lineJoin = 'round';
-  g.strokeStyle = '#05070d';
-  g.strokeText(String(Math.round(kmh)), cx, cy - 14);
-  g.fillStyle = digits;
-  g.fillText(String(Math.round(kmh)), cx, cy - 14);
-  g.font = 'italic 700 12px "DM Sans", sans-serif';
-  g.lineWidth = 4;
-  g.strokeText('KM/H', cx, cy + 2);
-  g.fillStyle = '#ffd84a';
-  g.fillText('KM/H', cx, cy + 2);
+  [...$('charge').children].forEach((c, i) => {
+    c.classList.toggle('on', i < lit);
+    c.style.setProperty('--c', color);
+  });
 }
 
-/** Streaks rushing out from the middle of the screen while boosting or flat out. */
-function drawSpeedLines() {
-  const c = /** @type {!HTMLCanvasElement} */ ($('speedlines'));
-  const k = state.player.kart;
-  const playing = ['free', 'race', 'results'].includes(state.mode);
-  const strength = !playing ? 0 : k.boosting ? 1 : Math.max(0, (k.speed - Kart.topSpeed * 0.92) / 3) * 0.35;
-  const g = c.getContext('2d');
-  if (c.width !== Math.round(window.innerWidth / 2)) {
-    c.width = Math.round(window.innerWidth / 2);
-    c.height = Math.round(window.innerHeight / 2);
-  }
-  g.clearRect(0, 0, c.width, c.height);
-  if (strength <= 0) return;
-  const cx = c.width / 2;
-  const cy = c.height * 0.45;
-  const reach = Math.hypot(cx, cy);
-  g.strokeStyle = `rgba(255, 255, 255, ${0.35 * strength})`;
-  for (let i = 0; i < 46; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r0 = reach * (0.45 + Math.random() * 0.35);
-    const r1 = r0 + reach * (0.15 + Math.random() * 0.3);
-    g.lineWidth = 1 + Math.random() * 2;
-    g.beginPath();
-    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    g.stroke();
-  }
+/** Moves each racer's marker up the progress rail. */
+function drawProgress() {
+  const total = state.route.length * LAPS;
+  const markers = $('progress').children;
+  state.racers.forEach((r, i) => {
+    const done = r.finishTime != null ? 1 :
+      Math.min(1, Math.max(0, (r.progress.lap * state.route.count + r.progress.index) * state.route.step / total));
+    markers[i].style.bottom = `${(done * 100).toFixed(2)}%`;
+  });
 }
 
-/** Lists every racer in place order down the side of the screen. */
-function drawTower(order) {
-  const key = order.map((r) => r.name).join();
-  if (key === state.towerKey) return;
-  state.towerKey = key;
-  $('tower').innerHTML = order.map((r, i) =>
-    `<li class="${r.isPlayer ? 'you' : ''}"><b>${i + 1}</b><i style="background:${r.kart.character.kart}"></i>${r.name}</li>`).join('');
-}
-
-/** Spins the item box through every item before landing on the one won. */
+/** Spins the item name through every item before landing on the one won. */
 function drawItem(dt) {
   const r = state.player;
   const box = $('item');
+  const name = $('item-name');
   if (state.roulette > 0) {
     state.roulette -= dt;
     state.rouletteTick -= dt;
     if (state.rouletteTick <= 0) {
       // Ticks slow down as the roulette winds down.
       state.rouletteTick = 0.05 + (1 - state.roulette / ROULETTE) * 0.12;
-      const icons = Object.values(ITEMS);
-      box.innerHTML = `<span class="icon">${icons[Math.floor(Math.random() * icons.length)].icon}</span>`;
-      box.className = 'item spinning';
+      const all = Object.values(ITEMS);
+      name.textContent = all[Math.floor(Math.random() * all.length)].name;
+      box.className = 'item race-only spinning';
       play('tick');
     }
     if (state.roulette <= 0) {
@@ -642,59 +667,80 @@ function drawItem(dt) {
     }
     return;
   }
-  const item = r.item ? ITEMS[r.item] : null;
-  const shown = item ? r.item : '';
+  const shown = r.item || '';
   if (box.dataset.shown === shown && !box.classList.contains('spinning')) return;
   box.dataset.shown = shown;
-  box.innerHTML = item ? `<span class="icon">${item.icon}</span><span class="label">${item.name}</span>` : '';
-  box.className = item ? 'item full' : 'item';
+  name.textContent = r.item ? ITEMS[r.item].name : '';
+  box.className = `item race-only${r.item ? '' : ' empty'}`;
 }
 
-/** Draws the north-up minimap around the player, with the route and rivals in a race. */
+/**
+ * Draws the minimap: in a race, the whole route as a white outline with a
+ * dot for every racer; in free drive, the ground around the player.
+ */
 function drawMinimap() {
   const map = /** @type {!HTMLCanvasElement} */ ($('minimap'));
   const g = map.getContext('2d');
-  const w = state.world;
-  const racing = state.mode !== 'free';
-  const span = racing ? 420 : 300;
-  const s = w.pxPerM;
   const k = state.player.kart;
-  const [minX, minZ] = w.bounds;
-  g.fillStyle = '#7aa653';
-  g.fillRect(0, 0, map.width, map.height);
-  g.drawImage(w.ground, (k.x - minX - span / 2) * s, (k.z - minZ - span / 2) * s, span * s, span * s,
-      0, 0, map.width, map.height);
-  const toMap = (x, z) => [(x - k.x) / span * map.width + map.width / 2, (z - k.z) / span * map.height + map.height / 2];
-  if (racing) {
-    const t = state.route;
-    g.strokeStyle = 'rgba(255, 205, 60, 0.9)';
-    g.lineWidth = 3;
+  g.clearRect(0, 0, map.width, map.height);
+  if (state.mode === 'free') {
+    const w = state.world;
+    const span = 320;
+    const s = w.pxPerM;
+    const [minX, minZ] = w.bounds;
+    g.save();
     g.beginPath();
-    for (let i = 0; i <= t.count; i += 3) g.lineTo(...toMap(t.x[i % t.count], t.z[i % t.count]));
+    g.arc(map.width / 2, map.height / 2, map.width / 2 - 6, 0, Math.PI * 2);
+    g.clip();
+    g.drawImage(w.ground, (k.x - minX - span / 2) * s, (k.z - minZ - span / 2) * s, span * s, span * s,
+        0, 0, map.width, map.height);
+    g.restore();
+    g.strokeStyle = '#fff';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.arc(map.width / 2, map.height / 2, map.width / 2 - 6, 0, Math.PI * 2);
     g.stroke();
-    for (const r of state.racers) {
-      if (r.isPlayer) continue;
-      const [mx, my] = toMap(r.kart.x, r.kart.z);
-      g.fillStyle = r.kart.character.kart;
-      g.strokeStyle = '#fff';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.arc(mx, my, 5, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-    }
+    arrow(g, map.width / 2, map.height / 2, k.heading);
+    return;
   }
+  const t = state.route;
+  const f = state.mapFit;
+  const at = (x, z) => [x * f.scale + f.ox, z * f.scale + f.oz];
+  g.lineJoin = 'round';
+  for (const [width, color] of [[8, 'rgba(0, 0, 0, 0.55)'], [3.5, '#fff']]) {
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.beginPath();
+    for (let i = 0; i <= t.count; i += 2) g.lineTo(...at(t.x[i % t.count], t.z[i % t.count]));
+    g.stroke();
+  }
+  for (const r of state.racers) {
+    if (r.isPlayer) continue;
+    const [x, y] = at(r.kart.x, r.kart.z);
+    g.fillStyle = r.kart.character.kart;
+    g.strokeStyle = '#fff';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(x, y, 6, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  arrow(g, ...at(k.x, k.z), k.heading);
+}
+
+/** Draws the player's arrow on a minimap. */
+function arrow(g, x, y, heading) {
   g.save();
-  g.translate(map.width / 2, map.height / 2);
-  g.rotate(k.heading);
-  g.fillStyle = '#c8102e';
+  g.translate(x, y);
+  g.rotate(heading);
+  g.fillStyle = '#ff3b30';
   g.strokeStyle = '#fff';
-  g.lineWidth = 2;
+  g.lineWidth = 2.5;
   g.beginPath();
-  g.moveTo(9, 0);
-  g.lineTo(-6, 6);
+  g.moveTo(11, 0);
+  g.lineTo(-7, 7);
   g.lineTo(-3, 0);
-  g.lineTo(-6, -6);
+  g.lineTo(-7, -7);
   g.closePath();
   g.fill();
   g.stroke();
@@ -705,8 +751,8 @@ function drawMinimap() {
 function updateHud(dt) {
   const r = state.player;
   const k = r.kart;
-  drawGauge();
-  drawSpeedLines();
+  drawReadout();
+  drawCharge();
   state.placeTimer -= dt;
   if (state.placeTimer <= 0) {
     state.placeTimer = 0.3;
@@ -717,28 +763,33 @@ function updateHud(dt) {
   }
   if (state.mode !== 'free') {
     const lap = Math.min(LAPS, Math.max(1, r.progress.lap + 1));
-    $('lap').textContent = `Lap ${lap}/${LAPS}`;
+    $('lap-value').textContent = `${lap}/${LAPS}`;
     if (state.mode === 'race' && lap > state.lastLap) {
       if (lap === LAPS && state.lastLap) {
-        flash('Final lap!', 1.8);
+        flash('Final lap', 1.8);
         setMusicTempo(1.12);
       }
       state.lastLap = lap;
     }
     const order = standings(state.racers, state.route);
     const place = order.indexOf(r) + 1;
-    const position = $('position');
     if (place !== state.lastPlace) {
-      position.innerHTML = `${place}<small>${ordinal(place).slice(-2)}</small>`;
-      position.className = `position p${place}`;
+      if (state.lastPlace && state.mode === 'race' && r.finishTime == null) {
+        const other = place < state.lastPlace ? order[place] : order[place - 2];
+        if (other) ticker(place < state.lastPlace ? `Passed ${other.kart.character.short}` : `${other.kart.character.short} passed you`, place > state.lastPlace);
+      }
+      $('place-num').textContent = String(place);
+      $('place-suffix').textContent = ordinal(place).slice(-2);
+      $('place-of').textContent = `/${state.racers.length}`;
+      const pos = $('position');
+      pos.className = `pos race-only p${place}`;
       if (state.lastPlace) {
-        void position.offsetWidth;
-        position.classList.add('pop');
+        void pos.offsetWidth;
+        pos.classList.add('pop');
       }
       state.lastPlace = place;
     }
-    drawTower(order);
-    $('clock').textContent = formatTime(r.finishTime ?? state.raceTime);
+    drawProgress();
     drawItem(dt);
     $('off-course').hidden = !(state.mode === 'race' && r.offCourse > 18 && r.finishTime == null);
     // Wrong way: heading against the route for a moment, while moving.
@@ -785,11 +836,11 @@ function countDown(dt) {
   if (state.gasAt != null && state.gasAt <= ROCKET_WINDOW) {
     k.boost(1.2);
     play('rocket');
-    callout('Rocket start!');
+    pill('Rocket start');
   } else if (state.gasAt != null && state.gasAt > COUNTDOWN - 0.5) {
     k.stall(0.9);
     play('stall');
-    callout('Too early!');
+    ticker('Too early', true);
   }
   // CPU drivers get a rocket start some of the time.
   for (const r of state.racers) if (r.driver && Math.random() < 0.4) r.kart.boost(0.8);
@@ -805,8 +856,11 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (!state.world) return;
-  if (consume('pause')) togglePause();
-  if (consume('mute')) $('mute').textContent = toggleMute() ? 'Sound off' : 'Sound on';
+  if (consume('pause')) {
+    if (state.mode === 'menu') toTitle();
+    else togglePause();
+  }
+  if (consume('mute')) flipSound();
 
   const driving = ['free', 'race', 'results'].includes(state.mode);
   if (state.mode === 'countdown' && countDown(dt)) state.mode = 'race';
@@ -827,14 +881,15 @@ function frame(now) {
       accumulator -= STEP;
     }
   }
-  if (state.mode === 'menu') {
-    // Idle on the menu: a slow sweep across Brookings's front lawn.
+  if (state.mode === 'title' || state.mode === 'menu') {
+    // Idle on the menus: a slow sweep across Brookings's front lawn.
     const t = now / 1000;
     const x = 470 + Math.sin(t * 0.07) * 25;
     const z = -222 + Math.sin(t * 0.05) * 60;
     camera.position.set(x, state.world.heightAt(x, z) + 4, z);
     camera.lookAt(320, state.world.heightAt(320, -223) + 14, -223);
-    navigateMenu();
+    if (state.mode === 'menu') navigateMenu();
+    else if (consume('confirm')) toMenu();
   } else {
     if (state.mode === 'paused' || state.mode === 'results') navigateMenu();
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
@@ -851,6 +906,9 @@ function frame(now) {
   particles.setView(camera, renderer.domElement.height);
   state.world.update(now / 1000);
   sky.position.copy(camera.position);
+  // Ghost trails grow with speed, as on PS2-era racers.
+  const fast = ['free', 'race', 'results'].includes(state.mode) ? Math.max(0, (k.speed - 12) / 24) : 0;
+  post.ghost = Math.min(1, fast) * GHOST_SPEED + (k.boosting ? GHOST_BOOST : 0);
   post.render(scene, camera);
 }
 
@@ -861,14 +919,15 @@ document.body.classList.toggle('touch', prefersTouch());
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
 }
-// Browsers only allow sound after a tap or key press, so the menu theme
-// starts on the first one.
+// Browsers only allow sound after a tap or key press, and Safari ignores
+// some kinds, so every gesture tries to unlock it until it is running.
 const wake = () => {
   startAudio();
   if (state.mode === 'menu') playMusic('menu');
 };
-window.addEventListener('pointerdown', wake, {once: true});
-window.addEventListener('keydown', wake, {once: true});
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  window.addEventListener(type, wake, {capture: true, passive: true});
+}
 $('play-race').addEventListener('click', startRace);
 $('play-free').addEventListener('click', startFree);
 $('again').addEventListener('click', startRace);
@@ -878,9 +937,22 @@ $('resume').addEventListener('click', togglePause);
 $('restart').addEventListener('click', () => (state.resume === 'free' ? startFree() : startRace()));
 $('quit').addEventListener('click', toMenu);
 $('pause-button').addEventListener('click', togglePause);
-$('mute').addEventListener('click', () => ($('mute').textContent = toggleMute() ? 'Sound off' : 'Sound on'));
+/** Shows the sound setting on the main and pause menus. */
+function showSound() {
+  const label = isMuted() ? 'Off' : 'On';
+  for (const id of ['sound-state', 'sound-detail', 'mute-state']) $(id).textContent = label;
+}
+
+/** Flips the sound and shows the new setting. */
+function flipSound() {
+  toggleMute();
+  showSound();
+}
+$('mute').addEventListener('click', flipSound);
+$('sound').addEventListener('click', flipSound);
+$('title').addEventListener('click', () => state.mode === 'title' && state.world && toMenu());
 load().catch((e) => {
-  $('loading').textContent = 'The campus failed to load. Refresh to try again.';
+  $('press').textContent = 'The campus failed to load. Refresh to try again.';
   throw e;
 });
 requestAnimationFrame(frame);

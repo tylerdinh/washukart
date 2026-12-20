@@ -11,7 +11,7 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 - **Race**: two laps of the Campus Loop against four CPU karts. Start under the gantry on Brookings's front steps, drive through the Brookings arch and across Brookings Quad, past Olin Library and Graham Chapel, around Mudd Field, and back along Forsyth Boulevard. Gold chevrons mark the way; paw tokens give an espresso (boost), a dining tray (thrown ahead) or a soda spill (dropped behind).
 - **Free drive**: the whole map, no rules.
 - **Traffic**: e-bike and e-scooter riders on the real paths and bike lanes. The screen says which you hit; hit one fast and you spin out.
-- **HUD**: countdown lights, a standings tower, place in gold, silver or bronze, lap splits, a speedometer, an item roulette, and WRONG WAY and FINAL LAP warnings.
+- **Look**: a mid-2000s extreme-sports racer. Outlined italic numbers float over the action: place, lap, speed and time, a progress rail with every racer's marker, a drift-charge rail, and callouts for boosts, overtakes and hits. Ghost trails at speed, a beveled title logo, and menus with a course preview.
 - **Landmarks**, placed where OpenStreetMap maps them: Brookings Hall's tower, turrets, arch and quad-side clock; Graham Chapel's pinnacles; Barry Flanagan's *Thinker on a Rock* ("the Bunny"); the George Washington statue; the Olympic Rings by Francis Field and its light towers; the South 40 clock tower; the Calder, *Weather Field No. 2* and other sculptures; the East End's steel Kemper Art Museum and glass Sumers Welcome Center; fountains, lamp posts and benches. Both clocks show the time in St. Louis.
 
 ## Controls
@@ -28,7 +28,7 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 
 ## Run it
 
-It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Fraunces and DM Sans, bundled in `src/fonts/` under the SIL Open Font License. Every texture is painted on a canvas at load, so there are no image files.
+It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Barlow Condensed and DSEG7 (the LED timer digits), bundled in `src/fonts/` under the SIL Open Font License. Every texture is painted on a canvas at load, so there are no image files.
 
 ```sh
 npm start   # serves on http://localhost:8000

@@ -1,7 +1,7 @@
 /**
  * @fileoverview Synthesized sound: an engine whose pitch follows speed, and
- * short effects. Browsers only allow audio after a tap or key press, so
- * start() is called from one.
+ * short effects. Browsers only allow audio after a tap or key press, and
+ * Safari only counts some of those, so every gesture tries to unlock it.
  */
 
 let ctx = null;
@@ -10,12 +10,18 @@ let engine = null;
 let screech = null;
 let muted = localStorage.getItem('washukart.muted') === '1';
 
-/** Starts audio; call from a user gesture. */
+/** Starts audio, or resumes it if the browser held it back; call from a user gesture. */
 export function startAudio() {
-  if (ctx) return;
+  if (ctx) {
+    if (ctx.state !== 'running') ctx.resume();
+    return;
+  }
   const Context = window.AudioContext || window.webkitAudioContext;
   if (!Context) return;
+  // On iPhones, play through the silent switch as media apps do.
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
   ctx = new Context();
+  if (ctx.state !== 'running') ctx.resume();
   master = ctx.createGain();
   master.gain.value = muted ? 0 : 0.5;
   master.connect(ctx.destination);
@@ -74,6 +80,11 @@ export function setScreech(on, tier) {
  */
 export function audioBus() {
   return ctx ? {ctx, destination: master} : null;
+}
+
+/** @return {boolean} Whether sound is muted. */
+export function isMuted() {
+  return muted;
 }
 
 /** @return {boolean} Whether sound is now muted. */

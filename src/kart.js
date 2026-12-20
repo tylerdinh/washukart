@@ -19,7 +19,7 @@ const RADIUS = 1.1;
 const GRAVITY = 22;
 const HOP_SPEED = 3.6;
 /** Seconds of drifting to reach each mini-turbo tier, and each tier's boost. */
-const DRIFT_TIERS = [0.7, 1.45, 2.3];
+export const DRIFT_TIERS = [0.7, 1.45, 2.3];
 const DRIFT_BOOSTS = [0.55, 0.95, 1.5];
 export const SPARK_COLORS = ['#ffd84a', '#ff8a2a', '#ff3f8e'];
 /** After a hop lands, how long a steer can still start a drift. */
@@ -42,7 +42,7 @@ export let Controls;
 
 /**
  * The look of a racer.
- * @typedef {{name: string, kart: string, fur: string, muzzle: string}}
+ * @typedef {{name: string, short: string, kart: string, fur: string, muzzle: string}}
  */
 export let Character;
 
@@ -51,11 +51,11 @@ export let Character;
  * order of skill.
  */
 export const CHARACTERS = [
-  {name: 'Bear', kart: '#c8102e', fur: '#7a4a2a', muzzle: '#d9b48a'},
-  {name: 'Max Bearstappen', kart: '#2f6fd6', fur: '#5a3a22', muzzle: '#b08458'},
-  {name: 'Charles Leclaw', kart: '#1f8a5c', fur: '#efebe2', muzzle: '#fbf8f1'},
-  {name: 'Oscar Pawstri', kart: '#f2b705', fur: '#c08a4e', muzzle: '#ecd2a6'},
-  {name: 'Sebearstian Vettel', kart: '#8a4fd1', fur: '#2b2b2e', muzzle: '#c9a27a'},
+  {name: 'Bear', short: 'You', kart: '#c8102e', fur: '#7a4a2a', muzzle: '#d9b48a'},
+  {name: 'Max Bearstappen', short: 'Max', kart: '#2f6fd6', fur: '#5a3a22', muzzle: '#b08458'},
+  {name: 'Charles Leclaw', short: 'Charles', kart: '#1f8a5c', fur: '#efebe2', muzzle: '#fbf8f1'},
+  {name: 'Oscar Pawstri', short: 'Oscar', kart: '#f2b705', fur: '#c08a4e', muzzle: '#ecd2a6'},
+  {name: 'Sebearstian Vettel', short: 'Seb', kart: '#8a4fd1', fur: '#2b2b2e', muzzle: '#c9a27a'},
 ];
 
 export class Kart {
@@ -93,7 +93,10 @@ export class Kart {
     /** Extra top-speed multiplier, for CPU skill. */
     this.power = 1;
     this.surface = Surface.ROAD;
-    /** What happened this step, for sound and camera: hop, land, drift, tier, boost, bonk. */
+    /**
+     * What happened this step, for sound, camera and HUD: hop, land, drift,
+     * tier, turbo1 to turbo3 (a drift boost of that tier), boost, bonk, spin.
+     */
     this.events = [];
     /** @type {?Object} Particles to emit into, if any. */
     this.particles = null;
@@ -296,7 +299,10 @@ export class Kart {
     if (!input.drift || f < 6 || spinning) {
       const tier = this.driftTier;
       this.drifting = 0;
-      if (tier && !spinning && input.drift === false) this.boost(DRIFT_BOOSTS[tier - 1]);
+      if (tier && !spinning && input.drift === false) {
+        this.events.push(`turbo${tier}`);
+        this.boost(DRIFT_BOOSTS[tier - 1]);
+      }
       return;
     }
     const before = this.driftTier;

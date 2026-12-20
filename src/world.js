@@ -52,6 +52,7 @@ const ASPHALT = '#5a5d63';
  *   update: function(number),
  *   surfaceAt: function(number, number): number,
  *   collide: function(!Object, number): ?{nx: number, nz: number},
+ *   blocked: function(number, number, number): boolean,
  *   placeAt: function(number, number): string,
  * }}
  */
@@ -107,6 +108,12 @@ export function buildWorld(campus, terrain, maxTexture) {
     },
     collide(body, radius) {
       return segments.collide(body, radius, campus.bounds);
+    },
+    /** @return {boolean} Whether a circle at (x, z) overlaps a wall or tree. */
+    blocked(x, z, radius) {
+      const probe = {x, z};
+      segments.collide(probe, radius, campus.bounds);
+      return probe.x !== x || probe.z !== z;
     },
     placeAt(x, z) {
       for (const b of named) {
