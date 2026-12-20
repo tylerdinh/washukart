@@ -68,6 +68,14 @@ export function setScreech(on, tier) {
   screech.band.frequency.setTargetAtTime(1500 + tier * 350, t, 0.1);
 }
 
+/**
+ * Where other modules (the music) connect their sound.
+ * @return {?{ctx: !AudioContext, destination: !AudioNode}} Null before start.
+ */
+export function audioBus() {
+  return ctx ? {ctx, destination: master} : null;
+}
+
 /** @return {boolean} Whether sound is now muted. */
 export function toggleMute() {
   muted = !muted;

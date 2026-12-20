@@ -11,6 +11,7 @@ import {buildCourse} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {CHARACTERS, Kart} from './kart.js';
+import {duckMusic, playMusic, setMusicTempo} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {advanceProgress, buildTrack, formatTime, ordinal, standings} from './race.js';
@@ -163,6 +164,7 @@ function placeAtSpawn() {
 /** Hides menus and shows the HUD for a mode. */
 function enter(mode) {
   startAudio();
+  duckMusic(false);
   state.mode = mode;
   for (const id of ['menu', 'results', 'pause']) $(id).hidden = true;
   $('hud').hidden = false;
@@ -180,6 +182,8 @@ function startFree() {
   state.player.item = null;
   placeAtSpawn();
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
+  playMusic('race');
+  setMusicTempo(1);
   track('start/free');
 }
 
@@ -205,6 +209,8 @@ function startRace() {
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
   state.raceTime = 0;
   state.countdown = COUNTDOWN + 0.6;
+  // Silence for the countdown; the race theme starts on "Go".
+  playMusic(null);
   state.lastLap = 0;
   state.lastCount = null;
   Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0, towerKey: '',
@@ -222,16 +228,20 @@ function togglePause() {
   if (state.mode === 'paused') {
     state.mode = state.resume;
     $('pause').hidden = true;
+    duckMusic(false);
   } else if (['free', 'race', 'countdown'].includes(state.mode)) {
     state.resume = state.mode;
     state.mode = 'paused';
     $('pause').hidden = false;
+    duckMusic(true);
   }
   clearPresses();
 }
 
 /** Goes back to the title menu. */
 function toMenu() {
+  duckMusic(false);
+  playMusic('menu');
   state.mode = 'menu';
   for (const id of ['hud', 'results', 'pause']) $(id).hidden = true;
   $('menu').hidden = false;
@@ -386,6 +396,8 @@ function finish(r) {
   r.finishTime = state.raceTime;
   if (!r.isPlayer) return;
   play('finish');
+  playMusic(null);
+  setTimeout(() => state.mode === 'results' && playMusic('menu'), 2800);
   const place = standings(state.racers, state.route).indexOf(r) + 1;
   flash(place === 1 ? 'You win!' : 'Finish!', 3);
   callout(`${ordinal(place)} place  ·  ${formatTime(r.finishTime)}`);
@@ -707,7 +719,10 @@ function updateHud(dt) {
     const lap = Math.min(LAPS, Math.max(1, r.progress.lap + 1));
     $('lap').textContent = `Lap ${lap}/${LAPS}`;
     if (state.mode === 'race' && lap > state.lastLap) {
-      if (lap === LAPS && state.lastLap) flash('Final lap!', 1.8);
+      if (lap === LAPS && state.lastLap) {
+        flash('Final lap!', 1.8);
+        setMusicTempo(1.12);
+      }
       state.lastLap = lap;
     }
     const order = standings(state.racers, state.route);
@@ -765,6 +780,7 @@ function countDown(dt) {
   setTimeout(() => (lights.className = 'lights'), 900);
   flash('Go!', 0.9);
   play('go');
+  playMusic('race');
   const k = state.player.kart;
   if (state.gasAt != null && state.gasAt <= ROCKET_WINDOW) {
     k.boost(1.2);
@@ -845,6 +861,14 @@ document.body.classList.toggle('touch', prefersTouch());
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
 }
+// Browsers only allow sound after a tap or key press, so the menu theme
+// starts on the first one.
+const wake = () => {
+  startAudio();
+  if (state.mode === 'menu') playMusic('menu');
+};
+window.addEventListener('pointerdown', wake, {once: true});
+window.addEventListener('keydown', wake, {once: true});
 $('play-race').addEventListener('click', startRace);
 $('play-free').addEventListener('click', startFree);
 $('again').addEventListener('click', startRace);
