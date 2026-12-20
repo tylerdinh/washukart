@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>WashU Kart</title>
+  <meta name="description" content="A kart racer around the WashU campus.">
+  <meta name="theme-color" content="#111111">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
+  <link rel="stylesheet" href="src/style.css">
+  <link rel="preload" href="src/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="src/fonts/dmsans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="src/game.js">
+  <link rel="modulepreload" href="src/analytics.js">
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="title"><h1>WashU Kart</h1></div>
+
+  <script type="importmap">
+    {"imports": {"three": "./src/vendor/three.module.min.js"}}
+  </script>
+  <script type="module" src="src/game.js"></script>
+  <!-- Cookieless visitor counts. Localhost visits are ignored by GoatCounter. -->
+  <script data-goatcounter="https://washukart.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

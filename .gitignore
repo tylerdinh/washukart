@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+.playwright-cli/
+screenshots/
+reports/
+brag-output/
+staging/
+.claude/*.lock
