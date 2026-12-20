@@ -7,6 +7,7 @@
 let ctx = null;
 let master = null;
 let engine = null;
+let screech = null;
 let muted = localStorage.getItem('washukart.muted') === '1';
 
 /** Starts audio; call from a user gesture. */
@@ -36,6 +37,35 @@ export function startAudio() {
   low.start();
   high.start();
   engine = {low, high, filter, gain};
+
+  // Tire screech: looping noise through a narrow band, faded in while drifting.
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = ctx.createBufferSource();
+  source.buffer = noise;
+  source.loop = true;
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.Q.value = 6;
+  band.frequency.value = 1800;
+  const screechGain = ctx.createGain();
+  screechGain.gain.value = 0;
+  source.connect(band).connect(screechGain).connect(master);
+  source.start();
+  screech = {band, gain: screechGain};
+}
+
+/**
+ * Fades the tire screech in or out.
+ * @param {boolean} on
+ * @param {number} tier Mini-turbo tier reached, which raises the pitch.
+ */
+export function setScreech(on, tier) {
+  if (!screech) return;
+  const t = ctx.currentTime;
+  screech.gain.gain.setTargetAtTime(on ? 0.05 : 0, t, 0.05);
+  screech.band.frequency.setTargetAtTime(1500 + tier * 350, t, 0.1);
 }
 
 /** @return {boolean} Whether sound is now muted. */
@@ -57,7 +87,7 @@ export function setEngine(speed, throttle, running) {
   const t = ctx.currentTime;
   // Shift points: pitch climbs through each gear, then drops.
   const gear = Math.min(3, Math.floor(speed / 9));
-  const rev = (speed - gear * 9) / 9;
+  const rev = Math.min(1.4, (speed - gear * 9) / 9);
   const f = 48 + gear * 10 + rev * 42;
   engine.low.frequency.setTargetAtTime(f, t, 0.05);
   engine.high.frequency.setTargetAtTime(f * 2.01, t, 0.05);
@@ -67,7 +97,8 @@ export function setEngine(speed, throttle, running) {
 
 /**
  * Plays a short effect.
- * @param {string} name countdown, go, pickup, boost, hit, bump, finish.
+ * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
+ *     land, tier, tick, rocket, lap or stall.
  */
 export function play(name) {
   if (!ctx || muted) return;
@@ -110,4 +141,13 @@ export function play(name) {
   } else if (name === 'bump') noise(0.15, 200, 80, 0.35);
   else if (name === 'throw') noise(0.25, 1500, 500, 0.2);
   else if (name === 'finish') [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.14, 0.3, 'triangle', 0.14));
+  else if (name === 'hop') tone(220, 0, 0.12, 'triangle', 0.1, 420);
+  else if (name === 'land') noise(0.12, 300, 90, 0.25);
+  else if (name === 'tier') [988, 1319].forEach((f, i) => tone(f, i * 0.05, 0.12, 'triangle', 0.09));
+  else if (name === 'tick') tone(1200, 0, 0.03, 'square', 0.05);
+  else if (name === 'rocket') {
+    noise(0.8, 300, 4000, 0.35);
+    [523, 784, 1047].forEach((f, i) => tone(f, i * 0.07, 0.18, 'square', 0.08));
+  } else if (name === 'lap') [784, 988].forEach((f, i) => tone(f, i * 0.1, 0.2, 'triangle', 0.12));
+  else if (name === 'stall') tone(120, 0, 0.5, 'sawtooth', 0.12, 50);
 }

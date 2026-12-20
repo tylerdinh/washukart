@@ -6,27 +6,33 @@ import * as THREE from 'three';
 import {glowTexture} from './textures.js';
 import {Surface} from './world.js';
 
-const MAX_SPEED = 25;
-const BOOST_SPEED = 34;
-const ACCEL = 16;
-const BRAKE = 28;
+const MAX_SPEED = 26;
+const BOOST_SPEED = 36;
+const ACCEL = 22;
+const BOOST_ACCEL = 45;
+const BRAKE = 30;
 const REVERSE_MAX = 8;
-const COAST_DRAG = 5;
-const TURN_RATE = 2.3;
-const GRIP = 9;
-const DRIFT_GRIP = 2.2;
+const COAST_DRAG = 4;
+const TURN_RATE = 2.4;
+const GRIP = 10;
 const RADIUS = 1.1;
-/** Drift time, in seconds, to reach each boost tier. */
-const DRIFT_TIERS = [0.8, 1.7];
-const DRIFT_BOOSTS = [0.55, 1.1];
-const SPARK_COLORS = ['#ffd84a', '#ff5b3a'];
+const GRAVITY = 22;
+const HOP_SPEED = 3.6;
+/** Seconds of drifting to reach each mini-turbo tier, and each tier's boost. */
+const DRIFT_TIERS = [0.7, 1.45, 2.3];
+const DRIFT_BOOSTS = [0.55, 0.95, 1.5];
+export const SPARK_COLORS = ['#ffd84a', '#ff8a2a', '#ff3f8e'];
+/** After a hop lands, how long a steer can still start a drift. */
+const DRIFT_WINDOW = 0.25;
 
 /** Top speed on each surface, as a fraction of the road's. */
 const SURFACE_SPEED = {
   [Surface.ROAD]: 1, [Surface.GRASS]: 0.78, [Surface.ROUGH]: 0.6,
   [Surface.SAND]: 0.55, [Surface.WATER]: 0.45, [Surface.STEPS]: 0.85,
 };
-const GRAVITY = 22;
+const DUST = {
+  [Surface.GRASS]: '#6f8f45', [Surface.ROUGH]: '#56703a', [Surface.SAND]: '#d8c48e', [Surface.WATER]: '#cfe6f5',
+};
 
 /**
  * What a driver wants this frame, from the keyboard, touch or the AI.
@@ -69,16 +75,26 @@ export class Kart {
     this.vx = 0;
     this.vz = 0;
     this.steer = 0;
+    /** 1 drifting left, -1 drifting right, 0 not drifting. */
     this.drifting = 0;
     this.driftTime = 0;
+    this.driftWindow = 0;
+    this.driftHeld = false;
     this.boostTime = 0;
     this.spinTime = 0;
+    this.stallTime = 0;
     this.bump = 0;
+    this.squash = 0;
+    /** How far the model swings into a drift, eased. */
+    this.driftAngle = 0;
     /** Extra top-speed multiplier, for CPU skill. */
     this.power = 1;
     this.surface = Surface.ROAD;
+    /** What happened this step, for sound and camera: hop, land, drift, tier, boost, bonk. */
+    this.events = [];
+    /** @type {?Object} Particles to emit into, if any. */
+    this.particles = null;
     this.mesh = buildKartMesh(character);
-    this.sparks = this.mesh.getObjectByName('sparks');
     this.flames = this.mesh.getObjectByName('flames');
     this.shadow = this.mesh.getObjectByName('shadow');
     this.body = this.mesh.getObjectByName('body');
@@ -105,6 +121,16 @@ export class Kart {
     return this.boostTime > 0;
   }
 
+  /** @return {number} The mini-turbo tier the current drift has reached, 0 to 3. */
+  get driftTier() {
+    return this.drifting ? DRIFT_TIERS.filter((t) => this.driftTime >= t).length : 0;
+  }
+
+  /** @return {number} Top speed on asphalt, for gauges. */
+  static get topSpeed() {
+    return MAX_SPEED;
+  }
+
   /**
    * Places the kart at rest.
    * @param {number} x
@@ -112,21 +138,29 @@ export class Kart {
    * @param {number} heading
    */
   reset(x, z, heading) {
-    Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0,
-      boostTime: 0, spinTime: 0, steer: 0, grounded: false, lastGround: NaN});
+    Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0, driftWindow: 0,
+      boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, lastGround: NaN, driftAngle: 0});
   }
 
   /** Starts a boost lasting at least the given time. */
   boost(seconds) {
+    if (!this.boosting) this.events.push('boost');
     this.boostTime = Math.max(this.boostTime, seconds);
   }
 
-  /** Spins the kart out, as when hit by an item. */
+  /** Stalls the engine for a moment, as after a botched rocket start. */
+  stall(seconds) {
+    this.stallTime = seconds;
+  }
+
+  /** Spins the kart out, as when hit by an item or a rider. */
   spinOut() {
     if (this.spinTime > 0) return;
     this.spinTime = 1.1;
     this.drifting = 0;
     this.boostTime = 0;
+    this.events.push('spin');
+    this.puffs(10, '#d9d4cc', 1.2);
   }
 
   /**
@@ -139,46 +173,50 @@ export class Kart {
   update(dt, input, world) {
     this.surface = world.surfaceAt(this.x, this.z);
     const spinning = this.spinTime > 0;
-    const throttle = spinning ? 0 : input.throttle;
+    this.stallTime = Math.max(0, this.stallTime - dt);
+    const throttle = spinning || this.stallTime > 0 ? 0 : input.throttle;
     const steerIn = spinning ? 0 : input.steer;
-    this.steer += (steerIn - this.steer) * Math.min(1, dt * 10);
+    this.steer += (steerIn - this.steer) * Math.min(1, dt * 12);
 
     let f = this.forwardSpeed;
     const cos = Math.cos(this.heading);
     const sin = Math.sin(this.heading);
     let lateral = -this.vx * sin + this.vz * cos;
-
     const grounded = this.grounded;
-    const top = (this.boosting ? BOOST_SPEED : MAX_SPEED * SURFACE_SPEED[this.surface]) * this.power;
-    if (this.boosting) f = Math.min(Math.max(f, 0) + ACCEL * 2.2 * dt, top);
-    else if (throttle > 0) f = f < top ? Math.min(f + ACCEL * throttle * dt, top) : Math.max(top, f - COAST_DRAG * 2 * dt);
-    else if (throttle < 0) f = f > 0 ? f - BRAKE * dt : Math.max(f - ACCEL * 0.6 * dt, -REVERSE_MAX);
-    else f -= Math.sign(f) * Math.min(Math.abs(f), COAST_DRAG * dt);
+
+    const surface = SURFACE_SPEED[this.surface];
+    if (this.boosting) {
+      // A boost shrugs off most of the grass and dirt.
+      const top = BOOST_SPEED * Math.max(surface, 0.9) * this.power;
+      f = Math.min(Math.max(f, 0) + BOOST_ACCEL * dt, top);
+    } else {
+      const top = MAX_SPEED * surface * this.power;
+      if (throttle > 0 && f < top) {
+        // Strong off the line, tapering toward top speed.
+        const ratio = Math.max(0, f) / top;
+        f = Math.min(f + ACCEL * throttle * (1.2 - 0.9 * ratio ** 1.5) * dt, top);
+      } else if (throttle > 0) {
+        f = Math.max(top, f - COAST_DRAG * 2.5 * dt);
+      } else if (throttle < 0) {
+        f = f > 0 ? f - BRAKE * dt : Math.max(f - ACCEL * 0.5 * dt, -REVERSE_MAX);
+      } else {
+        f -= Math.sign(f) * Math.min(Math.abs(f), COAST_DRAG * dt);
+      }
+    }
     if (spinning) f *= Math.exp(-2.5 * dt);
     // Hills pull the kart along their slope.
     if (grounded) f -= 9.8 * 0.7 * world.terrain.slope(this.x, this.z, cos, sin) * dt;
 
-    // Drifting: a hop starts it, the steer direction locks in, and holding it
-    // charges a boost that fires on release.
-    if (input.drift && !spinning && grounded && !this.drifting && Math.abs(steerIn) > 0.3 && f > 10) {
-      this.drifting = Math.sign(steerIn);
-      this.driftTime = 0;
-      this.vy += 3.2;
-      this.grounded = false;
-    }
-    if (this.drifting && (!input.drift || f < 7 || spinning)) {
-      const tier = DRIFT_TIERS.filter((t) => this.driftTime >= t).length;
-      if (tier && !spinning) this.boost(DRIFT_BOOSTS[tier - 1]);
-      this.drifting = 0;
-    }
+    this.updateDrift(dt, input, steerIn, f, spinning);
 
     let yawRate;
     if (this.drifting) {
-      this.driftTime += dt * (1 + 0.5 * Math.abs(this.steer));
-      yawRate = this.drifting * (1.45 + 0.9 * this.steer * this.drifting) * (f > 0 ? 1 : 0);
+      // Locked into the drift's direction: steering tightens or widens it.
+      yawRate = this.drifting * (1.25 + 0.85 * this.steer * this.drifting) * Math.min(1, f / 12);
     } else {
       const speedFactor = Math.min(1, Math.abs(f) / 5) * (1 - 0.3 * Math.min(1, Math.abs(f) / MAX_SPEED));
-      yawRate = this.steer * TURN_RATE * speedFactor * Math.sign(f || 1);
+      // A little steering in the air, so hops can line up a drift.
+      yawRate = this.steer * TURN_RATE * speedFactor * Math.sign(f || 1) * (grounded ? 1 : 0.6);
     }
     if (spinning) {
       this.spinTime -= dt;
@@ -188,8 +226,13 @@ export class Kart {
     // clockwise seen from above because +z is south.
     this.heading -= yawRate * dt;
 
-    lateral *= Math.exp(-(this.drifting ? DRIFT_GRIP : GRIP) * dt);
-    if (this.drifting) lateral += this.drifting * f * 0.35 * dt * 4;
+    if (this.drifting) {
+      // The back steps out: the kart slides toward the outside of the turn.
+      const target = this.drifting * f * 0.2;
+      lateral += (target - lateral) * (1 - Math.exp(-3 * dt));
+    } else {
+      lateral *= Math.exp(-GRIP * dt);
+    }
     const nc = Math.cos(this.heading);
     const ns = Math.sin(this.heading);
     this.vx = nc * f - ns * lateral;
@@ -209,13 +252,97 @@ export class Kart {
         this.vx *= 0.8;
         this.vz *= 0.8;
         impact = -into;
-        if (impact > 6) this.drifting = 0;
+        if (impact > 6) {
+          this.drifting = 0;
+          this.events.push('bonk');
+          this.puffs(4, '#cfc8bc', 0.8);
+        }
       }
     }
     this.settle(dt, world);
     if (this.surface === Surface.STEPS && this.grounded) this.bump += Math.abs(f) * 0.004 * Math.random();
     this.bump = Math.max(0, this.bump - dt * 3) + impact * 0.04;
+    this.squash = Math.max(0, this.squash - dt * 2.5);
+    this.emit(dt, f);
     return impact;
+  }
+
+  /**
+   * Hops, drifts and mini-turbos. Pressing drift hops; landing with a steer
+   * held locks a drift that way; holding it climbs through the spark tiers;
+   * letting go fires the reached tier's boost.
+   */
+  updateDrift(dt, input, steerIn, f, spinning) {
+    const pressed = input.drift && !this.driftHeld;
+    this.driftHeld = input.drift;
+    if (pressed && this.grounded && !spinning && f > 5) {
+      this.vy = HOP_SPEED;
+      this.grounded = false;
+      this.hopping = true;
+      this.events.push('hop');
+    }
+    this.driftWindow = Math.max(0, this.driftWindow - dt);
+    const canStart = input.drift && !this.drifting && !spinning && this.grounded && f > 9 &&
+        Math.abs(steerIn) > 0.25 && this.driftWindow > 0;
+    if (canStart) {
+      this.drifting = Math.sign(steerIn);
+      this.driftTime = 0;
+      this.events.push('drift');
+    }
+    if (!this.drifting) return;
+    if (!input.drift || f < 6 || spinning) {
+      const tier = this.driftTier;
+      this.drifting = 0;
+      if (tier && !spinning && input.drift === false) this.boost(DRIFT_BOOSTS[tier - 1]);
+      return;
+    }
+    const before = this.driftTier;
+    // Steering into the drift charges it faster than easing out of it.
+    this.driftTime += dt * (0.6 + 0.8 * Math.max(0, this.steer * this.drifting));
+    if (this.driftTier > before) this.events.push('tier');
+  }
+
+  /** Spawns sparks, flames and dust for what the kart is doing. */
+  emit(dt, f) {
+    const p = this.particles;
+    if (!p) return;
+    const cos = Math.cos(this.heading);
+    const sin = Math.sin(this.heading);
+    const at = (along, side, up) => [this.x + cos * along - sin * side, this.y + up, this.z + sin * along + cos * side];
+    const tier = this.driftTier;
+    if (tier && Math.random() < 0.6) {
+      // Sparks spray out from the outside rear wheel, carried along with the
+      // kart so they burst beside it rather than trail behind.
+      const [x, y, z] = at(-0.75, this.drifting * 0.8, 0.15);
+      const side = this.drifting * (2 + Math.random() * 3);
+      const back = 2 + Math.random() * 3;
+      p.spark({x, y, z, vx: this.vx * 0.85 - cos * back - sin * side, vy: 1.5 + Math.random() * 2.5,
+        vz: this.vz * 0.85 - sin * back + cos * side, gravity: 14, life: 0.14 + Math.random() * 0.1,
+        size: 0.3 + tier * 0.07, color: SPARK_COLORS[tier - 1]});
+    }
+    if (this.boosting) {
+      for (const side of [-0.42, 0.42]) {
+        const [x, y, z] = at(-1.55, side, 0.36);
+        p.spark({x, y, z, vx: -cos * 6 + this.vx * 0.6, vy: 0.4, vz: -sin * 6 + this.vz * 0.6, life: 0.18,
+          size: 0.7, grow: -0.4, color: Math.random() < 0.5 ? '#ffb347' : '#ff6a2a'});
+      }
+    }
+    const dust = DUST[this.surface];
+    if (dust && this.grounded && Math.abs(f) > 7 && Math.random() < Math.abs(f) * dt * 1.6) {
+      const [x, y, z] = at(-0.8, (Math.random() < 0.5 ? -1 : 1) * 0.8, 0.2);
+      p.puff({x, y, z, vx: -cos * 1.5, vy: 0.8, vz: -sin * 1.5, drag: 2, life: 0.7, size: 0.5, grow: 1.2,
+        fade: 0.5, color: dust});
+    }
+  }
+
+  /** Spawns a burst of smoke around the kart. */
+  puffs(count, color, size) {
+    if (!this.particles) return;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.particles.puff({x: this.x, y: this.y + 0.6, z: this.z, vx: Math.cos(a) * 3, vy: 1 + Math.random() * 2,
+        vz: Math.sin(a) * 3, drag: 3, life: 0.8, size, grow: 1.5, fade: 0.7, color});
+    }
   }
 
   /**
@@ -232,7 +359,14 @@ export class Kart {
     // Small dips are followed rather than flown over.
     const stick = this.grounded && this.y - ground < 0.06;
     if (this.y <= ground || stick) {
-      if (!this.grounded && this.vy < -8) this.bump += Math.min(1, -this.vy * 0.04);
+      if (!this.grounded) {
+        if (this.vy < -4) {
+          this.squash = Math.min(0.35, -this.vy * 0.03);
+          this.events.push('land');
+        }
+        if (this.hopping) this.driftWindow = DRIFT_WINDOW;
+        this.hopping = false;
+      }
       this.y = ground;
       this.vy = followSpeed;
       this.grounded = true;
@@ -276,41 +410,30 @@ export class Kart {
   /**
    * Moves the model to match the physics.
    * @param {number} time Seconds since start, for wobble.
+   * @param {number} dt Seconds since the last sync, for easing.
    */
-  sync(time) {
+  sync(time, dt = 1 / 60) {
     this.mesh.position.set(this.x, this.y, this.z);
     this.mesh.rotation.order = 'YZX';
     this.mesh.rotation.z = this.pitch;
     this.mesh.rotation.x = -this.roll;
     this.shadow.position.y = Math.min(0, (this.lastGround || this.y) - this.y) + 0.04;
     this.shadow.material.opacity = 0.55 / (1 + Math.max(0, this.y - (this.lastGround || this.y)) * 0.6);
-    let yaw = -this.heading;
+    const swing = this.drifting * (0.3 + 0.1 * this.steer * this.drifting);
+    this.driftAngle += (swing - this.driftAngle) * Math.min(1, dt * 9);
+    let yaw = -this.heading + this.driftAngle;
     if (this.spinTime > 0) yaw += (1.1 - this.spinTime) * Math.PI * 3.6;
-    if (this.drifting) yaw += this.drifting * 0.32;
     this.mesh.rotation.y = yaw;
-    this.body.rotation.x = -this.steer * 0.08 * Math.min(1, this.speed / 10);
+    // Lean out of turns and drifts, and squash on landing.
+    this.body.rotation.x = -(this.steer * 0.08 + this.drifting * 0.06) * Math.min(1, this.speed / 10);
     this.body.position.y = Math.sin(time * 40) * 0.015 * Math.min(1, this.speed / 5) + this.bump * 0.2;
+    this.body.scale.set(1 + this.squash * 0.4, 1 - this.squash, 1 + this.squash * 0.4);
     const spin = this.forwardSpeed / 0.33;
-    for (const w of this.wheels) w.rotation.y -= spin * 0.016;
+    for (const w of this.wheels) w.rotation.y -= spin * dt;
     for (const p of this.steerPivots) p.rotation.y = this.steer * 0.35;
-
-    const tier = this.drifting ? DRIFT_TIERS.filter((t) => this.driftTime >= t).length : 0;
-    this.sparks.visible = tier > 0;
-    if (tier) {
-      const outside = this.drifting;
-      this.sparks.children.forEach((s, i) => {
-        s.material.color.set(SPARK_COLORS[tier - 1]);
-        s.scale.setScalar((0.35 + Math.random() * 0.45) * (i % 3 === 0 ? 1.2 : 0.8));
-        s.position.y = 0.15 + Math.random() * 0.3;
-        // Sparks fly from the outside wheels of the drift.
-        s.visible = Math.sign(s.position.z) === outside || Math.random() < 0.3;
-      });
-    }
     this.flames.visible = this.boosting;
     if (this.boosting) {
-      for (const f of this.flames.children) {
-        f.scale.set(0.9 + Math.random() * 0.6, 0.5 + Math.random() * 0.3, 1);
-      }
+      for (const f of this.flames.children) f.scale.set(1.2 + Math.random() * 0.8, 0.6 + Math.random() * 0.4, 1);
     }
   }
 }
@@ -440,17 +563,6 @@ function buildKartMesh(c) {
   shadow.position.y = 0.03;
   shadow.name = 'shadow';
   group.add(shadow);
-
-  const sparks = new THREE.Group();
-  sparks.name = 'sparks';
-  for (const z of [0.75, -0.75]) {
-    for (let i = 0; i < 3; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, blending: THREE.AdditiveBlending, depthWrite: false}));
-      s.position.set(-1.0 - i * 0.25, 0.2, z);
-      sparks.add(s);
-    }
-  }
-  group.add(sparks);
 
   const flames = new THREE.Group();
   flames.name = 'flames';

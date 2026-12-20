@@ -89,8 +89,8 @@ export class Traffic {
    * @param {number} dt
    * @param {!Object} focus The player's kart.
    * @param {!Array<!Object>} karts
-   * @param {function(!Object, number)} onHit Called with a kart that hit a
-   *     rider and the impact speed.
+   * @param {function(!Object, number, boolean)} onHit Called with a kart that hit a
+   *     rider, the impact speed, and whether the rider was on a scooter.
    */
   update(dt, focus, karts, onHit) {
     if (!this.placed) this.scatter(focus.x, focus.z);
@@ -117,7 +117,7 @@ export class Traffic {
         const push = Math.min(3, speed * 0.12);
         r.x += Math.cos(r.fallHeading) * push;
         r.z += Math.sin(r.fallHeading) * push;
-        onHit(k, speed);
+        onHit(k, speed, r.scooter);
       }
       this.draw(r);
     }

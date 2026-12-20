@@ -6,11 +6,12 @@
 import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
-import {play, setEngine, startAudio, toggleMute} from './audio.js';
+import {play, setEngine, setScreech, startAudio, toggleMute} from './audio.js';
 import {buildCourse} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {CHARACTERS, Kart} from './kart.js';
+import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {advanceProgress, buildTrack, formatTime, ordinal, standings} from './race.js';
 import {Terrain} from './terrain.js';
@@ -43,6 +44,11 @@ scene.fog = new THREE.Fog(HAZE, 90, 620);
 const camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.3, 1500);
 const sky = buildSky(SUN_DIRECTION);
 scene.add(sky);
+const particles = new Particles(scene);
+/** Seconds the item roulette spins before it lands. */
+const ROULETTE = 1.1;
+/** Before "Go", the window in which pressing the gas earns a rocket start. */
+const ROCKET_WINDOW = 0.55;
 
 scene.add(new THREE.HemisphereLight('#dceeff', '#6b7f4a', 1.9));
 const sun = new THREE.DirectionalLight('#fff0d6', 2.3);
@@ -78,6 +84,20 @@ const state = {
   placeTimer: 0,
   messageTimer: 0,
   lastLap: 0,
+  /** The chase camera's eased heading, and how hard it is shaking. */
+  cameraYaw: 0,
+  shake: 0,
+  /** Seconds left on the player's item roulette. */
+  roulette: 0,
+  rouletteTick: 0,
+  /** When the gas went down during the countdown, in seconds before "Go". */
+  gasAt: null,
+  lapStart: 0,
+  /** @type {!Array<number>} The player's lap times. */
+  laps: [],
+  wrongWay: 0,
+  lastPlace: 0,
+  towerKey: '',
 };
 
 /** Sizes the drawing buffer to a fixed low height, matching the window's shape. */
@@ -113,6 +133,7 @@ async function load() {
 
   state.racers = CHARACTERS.map((character, i) => {
     const kart = new Kart(character);
+    kart.particles = particles;
     scene.add(kart.mesh);
     kart.mesh.visible = i === 0;
     return {kart, name: character.name, isPlayer: i === 0, driver: null, progress: {index: 0, lap: 0},
@@ -135,6 +156,7 @@ function placeAtSpawn() {
   k.reset(SPAWN.x, SPAWN.z, SPAWN.heading);
   k.settle(STEP, state.world);
   k.sync(0);
+  state.cameraYaw = k.heading;
   placeCamera(1);
 }
 
@@ -185,6 +207,11 @@ function startRace() {
   state.countdown = COUNTDOWN + 0.6;
   state.lastLap = 0;
   state.lastCount = null;
+  Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0, towerKey: '',
+    cameraYaw: state.player.kart.heading});
+  $('splits').innerHTML = '';
+  $('lights').className = 'lights on';
+  for (const light of $('lights').children) light.className = '';
   for (const r of state.racers) r.kart.sync(0);
   placeCamera(1);
   track('start/race');
@@ -250,24 +277,32 @@ function step(controls) {
       if (thought.respawn) respawn(r);
       if (thought.useItem && r.finishTime == null) useItem(r);
     }
-    const impact = r.kart.update(STEP, input, world);
-    if (impact > 6 && r.isPlayer) play('bump');
+    r.kart.update(STEP, input, world);
+    const events = r.kart.events.splice(0);
+    if (r.isPlayer) playerEvents(events);
   }
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) active[i].kart.collideWith(active[j].kart);
   }
   if (racing) {
     for (const r of state.racers) {
+      const lap = r.progress.lap;
       r.offCourse = advanceProgress(state.route, r.progress, r.kart.x, r.kart.z);
+      if (r.isPlayer && r.progress.lap > lap && lap >= 0 && r.progress.lap <= LAPS) completeLap();
       if (r.progress.lap >= LAPS && r.finishTime == null) finish(r);
     }
     state.items.update(STEP, order, (event, r) => {
       if (!r.isPlayer) return;
-      play(event);
-      if (event === 'hit') flash('Spun out!');
+      if (event === 'pickup') {
+        state.roulette = ROULETTE;
+      } else {
+        play(event);
+        state.shake = Math.max(state.shake, 0.5);
+        flash('Spun out!');
+      }
     });
   }
-  state.traffic.update(STEP, state.player.kart, active.map((r) => r.kart), (kart, speed) => {
+  state.traffic.update(STEP, state.player.kart, active.map((r) => r.kart), (kart, speed, scooter) => {
     if (speed > 12) kart.spinOut();
     else {
       kart.vx *= 0.5;
@@ -275,9 +310,49 @@ function step(controls) {
     }
     if (kart === state.player.kart) {
       play(speed > 12 ? 'hit' : 'bump');
-      if (speed > 12) flash('Watch the bikes!');
+      state.shake = Math.max(state.shake, speed > 12 ? 0.5 : 0.25);
+      flash(scooter ? 'You hit an e-scooter!' : 'You hit an e-biker!');
     }
   });
+}
+
+/** Reacts to what the player's kart did this step: sounds and camera shake. */
+function playerEvents(events) {
+  for (const e of events) {
+    if (e === 'bonk') {
+      play('bump');
+      state.shake = Math.max(state.shake, 0.35);
+    } else if (e === 'land') {
+      play('land');
+      state.shake = Math.max(state.shake, 0.12);
+    } else if (e === 'hop' || e === 'tier' || e === 'boost') {
+      play(e);
+    }
+  }
+}
+
+/** Records the player's lap time when it crosses the line. */
+function completeLap() {
+  const time = state.raceTime - state.lapStart;
+  state.lapStart = state.raceTime;
+  state.laps.push(time);
+  const best = Math.min(...state.laps);
+  $('splits').innerHTML = state.laps.map((t, i) =>
+    `<li class="${t === best && state.laps.length > 1 ? 'best' : ''}">Lap ${i + 1}  ${formatTime(t)}</li>`).join('');
+  play('lap');
+  if (state.laps.length === LAPS - 1) callout(`Lap ${state.laps.length}  ${formatTime(time)}`);
+}
+
+/**
+ * Shows a smaller line of text above the middle of the screen.
+ * @param {string} text
+ */
+function callout(text) {
+  const el = $('callout');
+  el.textContent = text;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
 }
 
 /** Records a racer crossing the finish line for the last time. */
@@ -286,7 +361,8 @@ function finish(r) {
   if (!r.isPlayer) return;
   play('finish');
   const place = standings(state.racers, state.route).indexOf(r) + 1;
-  flash(place === 1 ? 'You win!' : `Finished ${ordinal(place)}`, 3);
+  flash(place === 1 ? 'You win!' : 'Finish!', 3);
+  callout(`${ordinal(place)} place  ·  ${formatTime(r.finishTime)}`);
   const best = Number(localStorage.getItem(BEST_KEY));
   if (!best || r.finishTime < best) localStorage.setItem(BEST_KEY, String(r.finishTime));
   track(`race-finish/${place}`);
@@ -296,7 +372,8 @@ function finish(r) {
 /** Uses a racer's item. */
 function useItem(r) {
   const item = state.items.use(r);
-  if (item && r.isPlayer) play(item === 'espresso' ? 'boost' : 'throw');
+  // An espresso's boost sounds through the kart's own boost event.
+  if (item && item !== 'espresso' && r.isPlayer) play('throw');
 }
 
 /** Shows the results card, and keeps it current as CPU racers finish. */
@@ -333,26 +410,168 @@ function flash(text, seconds = 1.4) {
 }
 
 /**
- * Moves the chase camera behind the player.
+ * Moves the chase camera behind the player. The camera's heading trails the
+ * kart's, so turns and drifts swing the kart across the view, and it pulls
+ * back and widens during boosts.
  * @param {number} blend 0 to 1; 1 snaps into place.
+ * @param {number=} dt Seconds since the last frame, for easing and shake.
  */
-function placeCamera(blend) {
+function placeCamera(blend, dt = 0) {
   const k = state.player.kart;
-  const back = 6.2 + Math.min(k.speed, 30) * 0.05;
-  const cx = k.x - Math.cos(k.heading) * back;
-  const cz = k.z - Math.sin(k.heading) * back;
+  let turn = k.heading - state.cameraYaw;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const lag = k.drifting ? 9 : 8;
+  state.cameraYaw += blend === 1 ? turn : turn * Math.min(1, dt * lag);
+  const yaw = state.cameraYaw;
+  const back = 6.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0);
+  const cx = k.x - Math.cos(yaw) * back;
+  const cz = k.z - Math.sin(yaw) * back;
   // Never dip below the ground behind the kart on a slope.
   const floor = state.world.heightAt(cx, cz) + 1.2;
   camera.position.x += (cx - camera.position.x) * blend;
   camera.position.z += (cz - camera.position.z) * blend;
   camera.position.y += (Math.max(k.y + 3.1, floor) - camera.position.y) * blend;
-  camera.lookAt(k.x + Math.cos(k.heading) * 6, k.y + 1.5, k.z + Math.sin(k.heading) * 6);
+  state.shake = Math.max(0, state.shake - dt * 2.2);
+  const jolt = state.shake * state.shake;
+  // Look ahead along the camera's own heading, so a drifting kart stays
+  // centered and shows its angle.
+  camera.lookAt(k.x + Math.cos(yaw) * 6 + (Math.random() - 0.5) * jolt, k.y + 1.5 + (Math.random() - 0.5) * jolt,
+      k.z + Math.sin(yaw) * 6 + (Math.random() - 0.5) * jolt);
   // In portrait, widen the view so the road ahead still fits side to side.
   const base = camera.aspect >= 1 ? 66 :
     Math.min(100, 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(70) / 2) / camera.aspect) * 180 / Math.PI);
-  const fov = base + (k.boosting ? 10 : 0) + Math.min(k.speed, 30) * 0.15;
+  const fov = base + (k.boosting ? 8 : 0) + Math.min(k.speed, 36) * 0.12;
   camera.fov += (fov - camera.fov) * Math.min(1, blend * 2);
   camera.updateProjectionMatrix();
+}
+
+/**
+ * Draws a speedometer: an arc that fills with speed, a needle, and the
+ * speed in km/h. It glows while boosting.
+ */
+function drawGauge() {
+  const c = /** @type {!HTMLCanvasElement} */ ($('gauge'));
+  const g = c.getContext('2d');
+  const k = state.player.kart;
+  const kmh = k.speed * 3.6;
+  const max = 140;
+  const cx = c.width / 2;
+  const cy = c.height - 18;
+  const r = 92;
+  const from = Math.PI * 0.95;
+  const to = Math.PI * 2.05;
+  const at = from + (to - from) * Math.min(1, kmh / max);
+  g.clearRect(0, 0, c.width, c.height);
+  g.lineCap = 'round';
+  g.lineWidth = 16;
+  g.strokeStyle = 'rgba(20, 22, 30, 0.7)';
+  g.beginPath();
+  g.arc(cx, cy, r, from, to);
+  g.stroke();
+  const fill = g.createLinearGradient(cx - r, 0, cx + r, 0);
+  fill.addColorStop(0, '#ffffff');
+  fill.addColorStop(0.7, '#ffd84a');
+  fill.addColorStop(1, '#ff3f3f');
+  g.strokeStyle = k.boosting ? '#ff9a2a' : fill;
+  g.shadowColor = k.boosting ? '#ff9a2a' : 'transparent';
+  g.shadowBlur = k.boosting ? 16 : 0;
+  g.lineWidth = 10;
+  g.beginPath();
+  g.arc(cx, cy, r, from, at);
+  g.stroke();
+  g.shadowBlur = 0;
+  g.strokeStyle = '#fff';
+  g.lineWidth = 2;
+  for (let v = 0; v <= max; v += 20) {
+    const a = from + (to - from) * v / max;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+    g.lineTo(cx + Math.cos(a) * (r - 22), cy + Math.sin(a) * (r - 22));
+    g.stroke();
+  }
+  g.strokeStyle = '#ff3f3f';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(cx, cy);
+  g.lineTo(cx + Math.cos(at) * (r - 8), cy + Math.sin(at) * (r - 8));
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.font = 'italic 700 38px "DM Sans", sans-serif';
+  g.textAlign = 'center';
+  g.lineWidth = 5;
+  g.strokeStyle = '#1d1b19';
+  g.strokeText(String(Math.round(kmh)), cx, cy - 6);
+  g.fillText(String(Math.round(kmh)), cx, cy - 6);
+  g.font = 'italic 700 13px "DM Sans", sans-serif';
+  g.strokeText('KM/H', cx, cy + 12);
+  g.fillText('KM/H', cx, cy + 12);
+}
+
+/** Streaks rushing out from the middle of the screen while boosting or flat out. */
+function drawSpeedLines() {
+  const c = /** @type {!HTMLCanvasElement} */ ($('speedlines'));
+  const k = state.player.kart;
+  const playing = ['free', 'race', 'results'].includes(state.mode);
+  const strength = !playing ? 0 : k.boosting ? 1 : Math.max(0, (k.speed - Kart.topSpeed * 0.92) / 3) * 0.35;
+  const g = c.getContext('2d');
+  if (c.width !== Math.round(window.innerWidth / 2)) {
+    c.width = Math.round(window.innerWidth / 2);
+    c.height = Math.round(window.innerHeight / 2);
+  }
+  g.clearRect(0, 0, c.width, c.height);
+  if (strength <= 0) return;
+  const cx = c.width / 2;
+  const cy = c.height * 0.45;
+  const reach = Math.hypot(cx, cy);
+  g.strokeStyle = `rgba(255, 255, 255, ${0.35 * strength})`;
+  for (let i = 0; i < 46; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r0 = reach * (0.45 + Math.random() * 0.35);
+    const r1 = r0 + reach * (0.15 + Math.random() * 0.3);
+    g.lineWidth = 1 + Math.random() * 2;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.stroke();
+  }
+}
+
+/** Lists every racer in place order down the side of the screen. */
+function drawTower(order) {
+  const key = order.map((r) => r.name).join();
+  if (key === state.towerKey) return;
+  state.towerKey = key;
+  $('tower').innerHTML = order.map((r, i) =>
+    `<li class="${r.isPlayer ? 'you' : ''}"><b>${i + 1}</b><i style="background:${r.kart.character.kart}"></i>${r.name}</li>`).join('');
+}
+
+/** Spins the item box through every item before landing on the one won. */
+function drawItem(dt) {
+  const r = state.player;
+  const box = $('item');
+  if (state.roulette > 0) {
+    state.roulette -= dt;
+    state.rouletteTick -= dt;
+    if (state.rouletteTick <= 0) {
+      // Ticks slow down as the roulette winds down.
+      state.rouletteTick = 0.05 + (1 - state.roulette / ROULETTE) * 0.12;
+      const icons = Object.values(ITEMS);
+      box.innerHTML = `<span class="icon">${icons[Math.floor(Math.random() * icons.length)].icon}</span>`;
+      box.className = 'item spinning';
+      play('tick');
+    }
+    if (state.roulette <= 0) {
+      box.dataset.shown = '';
+      play('pickup');
+    }
+    return;
+  }
+  const item = r.item ? ITEMS[r.item] : null;
+  const shown = item ? r.item : '';
+  if (box.dataset.shown === shown && !box.classList.contains('spinning')) return;
+  box.dataset.shown = shown;
+  box.innerHTML = item ? `<span class="icon">${item.icon}</span><span class="label">${item.name}</span>` : '';
+  box.className = item ? 'item full' : 'item';
 }
 
 /** Draws the north-up minimap around the player, with the route and rivals in a race. */
@@ -410,7 +629,8 @@ function drawMinimap() {
 function updateHud(dt) {
   const r = state.player;
   const k = r.kart;
-  $('speed').textContent = Math.round(k.speed * 3.6);
+  drawGauge();
+  drawSpeedLines();
   state.placeTimer -= dt;
   if (state.placeTimer <= 0) {
     state.placeTimer = 0.3;
@@ -423,16 +643,31 @@ function updateHud(dt) {
     const lap = Math.min(LAPS, Math.max(1, r.progress.lap + 1));
     $('lap').textContent = `Lap ${lap}/${LAPS}`;
     if (state.mode === 'race' && lap > state.lastLap) {
-      if (lap === LAPS && state.lastLap) flash('Final lap!');
+      if (lap === LAPS && state.lastLap) flash('Final lap!', 1.8);
       state.lastLap = lap;
     }
-    const place = standings(state.racers, state.route).indexOf(r) + 1;
-    $('position').innerHTML = `${place}<small>${ordinal(place).slice(-2)}</small>`;
+    const order = standings(state.racers, state.route);
+    const place = order.indexOf(r) + 1;
+    const position = $('position');
+    if (place !== state.lastPlace) {
+      position.innerHTML = `${place}<small>${ordinal(place).slice(-2)}</small>`;
+      position.className = `position p${place}`;
+      if (state.lastPlace) {
+        void position.offsetWidth;
+        position.classList.add('pop');
+      }
+      state.lastPlace = place;
+    }
+    drawTower(order);
     $('clock').textContent = formatTime(r.finishTime ?? state.raceTime);
-    const item = r.item ? ITEMS[r.item] : null;
-    $('item').innerHTML = item ? `<span class="icon">${item.icon}</span><span class="label">${item.name}</span>` : '';
-    $('item').classList.toggle('full', Boolean(item));
+    drawItem(dt);
     $('off-course').hidden = !(state.mode === 'race' && r.offCourse > 18 && r.finishTime == null);
+    // Wrong way: heading against the route for a moment, while moving.
+    const t = state.route;
+    const i = r.progress.index;
+    const along = Math.cos(k.heading) * t.tx[i] + Math.sin(k.heading) * t.tz[i];
+    state.wrongWay = state.mode === 'race' && along < -0.3 && k.speed > 3 ? state.wrongWay + dt : 0;
+    $('wrong-way').hidden = state.wrongWay < 0.7;
     if (state.mode === 'results') renderResults();
   }
   state.messageTimer -= dt;
@@ -440,22 +675,45 @@ function updateHud(dt) {
   drawMinimap();
 }
 
-/** Runs the countdown before a race; true once it has finished. */
+/**
+ * Runs the countdown: three red lights, then green for "Go". Pressing the
+ * gas just as the last light comes on gives a rocket start; holding it from
+ * the first light stalls the engine.
+ * @return {boolean} Whether the race has started.
+ */
 function countDown(dt) {
   state.countdown -= dt;
-  const n = Math.ceil(state.countdown - 0.6);
-  if (n !== state.lastCount) {
-    state.lastCount = n;
-    if (n > 0) {
-      flash(String(n), 0.9);
-      play('countdown');
-    } else {
-      flash('Go!', 0.9);
-      play('go');
-      return true;
-    }
+  const toGo = state.countdown - 0.6;
+  const gas = readControls().throttle > 0;
+  if (!gas) state.gasAt = null;
+  else if (state.gasAt == null) state.gasAt = toGo;
+  const n = Math.ceil(toGo);
+  if (n === state.lastCount) return false;
+  state.lastCount = n;
+  const lights = $('lights');
+  if (n > 0) {
+    lights.children[COUNTDOWN - n].className = 'red';
+    flash(String(n), 0.9);
+    play('countdown');
+    return false;
   }
-  return false;
+  lights.className = 'lights on go';
+  setTimeout(() => (lights.className = 'lights'), 900);
+  flash('Go!', 0.9);
+  play('go');
+  const k = state.player.kart;
+  if (state.gasAt != null && state.gasAt <= ROCKET_WINDOW) {
+    k.boost(1.2);
+    play('rocket');
+    callout('Rocket start!');
+  } else if (state.gasAt != null && state.gasAt > COUNTDOWN - 0.5) {
+    k.stall(0.9);
+    play('stall');
+    callout('Too early!');
+  }
+  // CPU drivers get a rocket start some of the time.
+  for (const r of state.racers) if (r.driver && Math.random() < 0.4) r.kart.boost(0.8);
+  return true;
 }
 
 let last = performance.now();
@@ -477,7 +735,9 @@ function frame(now) {
       if (state.mode === 'free') placeAtSpawn();
       else if (state.player.finishTime == null) respawn(state.player);
     }
-    if (consume('item') && state.mode === 'race' && state.player.finishTime == null) useItem(state.player);
+    if (consume('item') && state.mode === 'race' && state.player.finishTime == null && state.roulette <= 0) {
+      useItem(state.player);
+    }
     accumulator += dt;
     const controls = readControls();
     while (accumulator >= STEP) {
@@ -496,12 +756,18 @@ function frame(now) {
     camera.lookAt(320, state.world.heightAt(320, -223) + 14, -223);
     if (consume('confirm')) startRace();
   } else {
-    for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time);
-    if (state.mode !== 'paused') placeCamera(1 - Math.exp(-dt * 8));
+    for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
+    if (state.mode !== 'paused') {
+      placeCamera(1 - Math.exp(-dt * 8), dt);
+      particles.update(dt);
+    }
     updateHud(dt);
   }
   const k = state.player.kart;
-  setEngine(k.speed, readControls().throttle, ['free', 'race', 'countdown', 'results'].includes(state.mode));
+  const running = ['free', 'race', 'countdown', 'results'].includes(state.mode);
+  setEngine(k.speed, readControls().throttle, running);
+  setScreech(running && k.drifting !== 0 && k.grounded, k.driftTier);
+  particles.setView(camera, renderer.domElement.height);
   state.world.update(now / 1000);
   sky.position.copy(camera.position);
   post.render(scene, camera);
