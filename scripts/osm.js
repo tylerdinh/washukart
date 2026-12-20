@@ -6,8 +6,8 @@
  *
  * Map data (c) OpenStreetMap contributors, under the ODbL.
  *
- * Usage: node scripts/osm.js [raw.json]
- *   With a path, reads a saved Overpass response instead of fetching one.
+ * Usage: node scripts/osm.js [raw.json ...]
+ *   With paths, reads saved Overpass responses instead of fetching one.
  */
 
 import {readFileSync, writeFileSync} from 'node:fs';
@@ -25,6 +25,12 @@ const QUERY = `[out:json][timeout:90];
   way["natural"](${BBOX});
   way["amenity"="parking"](${BBOX});
   node["natural"="tree"](${BBOX});
+  node["tourism"="artwork"](${BBOX});
+  node["historic"="memorial"](${BBOX});
+  node["amenity"~"^(fountain|bench)$"](${BBOX});
+  way["amenity"="fountain"](${BBOX});
+  node["man_made"="tower"](${BBOX});
+  node["highway"="street_lamp"](${BBOX});
 );
 out geom;`;
 
@@ -137,17 +143,38 @@ async function fetchRaw() {
   throw new Error('Overpass kept failing');
 }
 
-const raw = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : await fetchRaw();
+const files = process.argv.slice(2);
+const raw = files.length ?
+  {elements: files.flatMap((f) => JSON.parse(readFileSync(f, 'utf8')).elements)} : await fetchRaw();
 
 const buildings = [];
 const ways = [];
 const areas = [];
 const trees = [];
+const lamps = [];
+const benches = [];
+/** Statues, sculptures, fountains and towers, by name or kind. */
+const features = [];
+const seen = new Set();
 
 for (const e of raw.elements) {
   const tags = e.tags || {};
+  if (seen.has(`${e.type}${e.id}`)) continue;
+  seen.add(`${e.type}${e.id}`);
   if (e.type === 'node') {
-    trees.push(...project(e.lat, e.lon));
+    const at = project(e.lat, e.lon);
+    if (tags.natural === 'tree') trees.push(...at);
+    else if (tags.highway === 'street_lamp') lamps.push(...at);
+    else if (tags.amenity === 'bench') benches.push(...at);
+    else {
+      const kind = tags.amenity === 'fountain' ? 'fountain' : tags.man_made === 'tower' ? `tower:${tags['tower:type'] || ''}` :
+        tags.tourism === 'artwork' ? 'artwork' : tags.historic === 'memorial' && tags.memorial !== 'plaque' ? 'memorial' : null;
+      if (kind) features.push({k: kind, n: tags.name || '', at});
+    }
+    continue;
+  }
+  if (tags.amenity === 'fountain' && e.geometry) {
+    features.push({k: 'fountain', n: tags.name || '', p: flatten(e.geometry, true)});
     continue;
   }
   if (tags.building) {
@@ -191,7 +218,8 @@ const campus = {
   attribution: '© OpenStreetMap contributors',
   origin: ORIGIN,
   bounds: [minX, minZ, maxX, maxZ],
-  buildings, ways, areas, trees,
+  buildings, ways, areas, trees, lamps, benches, features,
 };
 writeFileSync(new URL('../src/campus.json', import.meta.url), JSON.stringify(campus));
-console.log(`${buildings.length} buildings, ${ways.length} ways, ${areas.length} areas, ${trees.length / 2} trees`);
+console.log(`${buildings.length} buildings, ${ways.length} ways, ${areas.length} areas, ${trees.length / 2} trees, ` +
+    `${lamps.length / 2} lamps, ${benches.length / 2} benches, ${features.length} features`);

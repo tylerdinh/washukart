@@ -453,14 +453,21 @@ body:not(.racing) .pause-button {
 }
 
 .touch .minimap {
-  top: max(60px, env(safe-area-inset-top));
+  top: calc(max(14px, env(safe-area-inset-top)) + 112px);
+  right: auto;
   bottom: auto;
-  width: 120px;
-  height: 120px;
+  left: 14px;
+  width: 112px;
+  height: 112px;
+}
+
+.touch body:not(.racing) .minimap,
+body.touch:not(.racing) .minimap {
+  top: calc(max(14px, env(safe-area-inset-top)) + 8px);
 }
 
 .touch .speed {
-  top: 190px;
+  top: calc(max(14px, env(safe-area-inset-top)) + 92px);
   bottom: auto;
   font-size: 1.4rem;
 }

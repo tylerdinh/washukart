@@ -7,7 +7,8 @@
 
 import * as THREE from 'three';
 import {
-  brickWindowTexture, flatRoofTexture, graniteWindowTexture, limestoneTexture, roofTexture,
+  brickWindowTexture, flatRoofTexture, glassWallTexture, graniteWindowTexture, limestoneTexture,
+  limestoneWindowTexture, roofTexture, steelPanelTexture,
 } from './textures.js';
 
 /** Half the width of an arch cut where a path passes through a building. */
@@ -22,7 +23,23 @@ const CAMPUS_KINDS = new Set(['university', 'dormitory', 'school', 'church', 'ye
 const HOUSE_KINDS = new Set(['detached', 'house', 'residential', 'semidetached_house']);
 
 /** Brookings Hall's central tower, which rises over its arch. */
-const BROOKINGS_TOWER = {x: 320.5, z: -223.2, hx: 9.5, hz: 8.5, top: 27};
+export const BROOKINGS_TOWER = {x: 320.5, z: -223.2, hx: 9.5, hz: 8.5, top: 27};
+
+/**
+ * The East End's modern buildings, by name, and what their walls are: the
+ * Kemper's polished stainless steel, glass pavilions, and pale limestone.
+ */
+const MODERN = {
+  'Mildred Lane Kemper Art Museum': 'steel',
+  'Sumers Welcome Center': 'glass',
+  'Schnuck Pavilion': 'glass',
+  'Weil Hall': 'limestone',
+  'Jubel Hall': 'limestone',
+  'McKelvey Hall': 'limestone',
+};
+/** How far a slate roof rises behind the parapet, and how far it steps in. */
+const MANSARD_RISE = 3.4;
+const MANSARD_INSET = 3.2;
 
 /** Triangles waiting to become one mesh. */
 class Bin {
@@ -72,26 +89,32 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
   const bins = {
     granite: new Bin(), brickRed: new Bin(), brickTan: new Bin(), brickWhite: new Bin(),
     trim: new Bin(), flat: new Bin(), slate: new Bin(), shingle: new Bin(),
+    steel: new Bin(), glass: new Bin(), limestone: new Bin(),
   };
   const merlons = [];
+  const pinnacles = [];
   const white = new THREE.Color(1, 1, 1);
 
   for (const b of buildings) {
     const ring = ccw(b.p);
     const tiny = b.h < 5;
-    const campus = !tiny && (CAMPUS_KINDS.has(b.k) || Boolean(b.n));
+    const modern = MODERN[b.n];
+    const campus = !tiny && !modern && (CAMPUS_KINDS.has(b.k) || Boolean(b.n));
     const worship = b.n && /Chapel|Church/.test(b.n);
     const house = HOUSE_KINDS.has(b.k);
-    const obb = (house || worship) ? orientedBox(ring) : null;
-    const gabled = obb && obb.fill > 0.82;
+    const obb = (house || worship || campus) ? orientedBox(ring) : null;
+    // Long narrow halls take a gabled roof; anything else on campus gets a
+    // slate roof that slopes up from behind its parapet.
+    const gabled = obb && obb.fill > (campus && !worship ? 0.88 : 0.82) && (!campus || obb.halfWidth < 11);
 
     const tint = new THREE.Color().setHSL(0.04 + rng() * 0.03, 0.15, 0.9 + rng() * 0.1);
     let wallBin;
     if (tiny) wallBin = bins.trim;
+    else if (modern) wallBin = bins[modern];
     else if (campus || worship) wallBin = bins.granite;
     else wallBin = [bins.brickRed, bins.brickTan, bins.brickWhite][Math.floor(rng() * 3)];
     const banded = campus && !gabled;
-    const rise = gabled ? Math.min(obb.halfWidth * 0.75, worship ? 9 : 4) : 0;
+    const rise = gabled ? Math.min(obb.halfWidth * (house ? 0.75 : 1.1), worship ? 10 : house ? 4 : 7) : 0;
     // On a slope the foundation sinks below the low side and the roof is
     // measured from the average ground, as a real building's would be.
     const grounds = [];
@@ -112,16 +135,19 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
         const v1 = (y1 - base) / STORY;
         bin.quad([ax, y0, az, u0, v0], [bx, y0, bz, u1, v0], [bx, y1, bz, u1, v1], [ax, y1, az, u0, v1], color);
       };
-      wall(wallBin, bottom, bandStart, tiny ? new THREE.Color('#b9b4aa') : tint);
+      wall(wallBin, bottom, bandStart, tiny ? new THREE.Color('#b9b4aa') : modern ? white : tint);
       if (banded) wall(bins.trim, Math.max(bandStart, bottom), eave, white);
       if (!arched) walls.add(ax, az, bx, bz);
     });
 
     if (gabled) {
-      gableRoof(obb, eave, rise, base, worship ? bins.slate : bins.shingle, wallBin, tint);
+      gableRoof(obb, eave, rise, base, house ? bins.shingle : bins.slate, wallBin, tint);
+      if (worship || (campus && b.n)) gablePinnacles(obb, eave, rise, pinnacles);
+    } else if (banded && eave - base >= 6) {
+      mansardRoof(ring, eave, Math.min(MANSARD_INSET, (obb ? obb.halfWidth : 8) * 0.45), bins.slate, bins.flat);
+      if (eave - base >= 9) battlements(ring, eave, merlons);
     } else {
       flatRoof(ring, eave, bins.flat);
-      if (banded && eave - base >= 9) battlements(ring, eave, merlons);
     }
     if (b.n === 'Brookings Hall') tower(BROOKINGS_TOWER, eave, base, bins, merlons);
   }
@@ -136,14 +162,20 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     brickWhite: lambert(brickWindowTexture('#e6e1d6')),
     trim: lambert(limestone),
     flat: lambert(flatRoofTexture()),
-    slate: lambert(roofTexture('#56606a')),
+    slate: lambert(roofTexture('#5f7868')),
     shingle: lambert(roofTexture('#5a4a42')),
+    steel: new THREE.MeshPhongMaterial({map: steelPanelTexture(), vertexColors: true, side: THREE.DoubleSide,
+      shininess: 140, specular: '#ffffff'}),
+    glass: new THREE.MeshPhongMaterial({map: glassWallTexture(), vertexColors: true, side: THREE.DoubleSide,
+      shininess: 120, specular: '#cfe6ff'}),
+    limestone: lambert(limestoneWindowTexture()),
   };
   for (const [name, bin] of Object.entries(bins)) {
     const mesh = bin.mesh(materials[name]);
     if (mesh) group.add(mesh);
   }
   if (merlons.length) group.add(merlonMesh(merlons, limestone));
+  if (pinnacles.length) group.add(pinnacleMesh(pinnacles, limestone));
   group.add(turrets(BROOKINGS_TOWER, heightAt, materials.granite, limestone));
   return group;
 }
@@ -221,6 +253,93 @@ function flatRoof(ring, y, bin) {
   for (const tri of THREE.ShapeUtils.triangulateShape(contour, [])) {
     for (const k of tri) bin.vertex(contour[k].x, y, contour[k].y, contour[k].x / 6, contour[k].y / 6, white);
   }
+}
+
+/**
+ * Adds a slate roof that rises from just inside the walls (behind any
+ * battlements) to a flat top stepped in from every side. Works for any
+ * footprint, since it only needs the outline offset inward.
+ */
+function mansardRoof(ring, eave, inset, slopeBin, topBin) {
+  const lip = 0.6;
+  const outer = offsetRing(ring, lip);
+  const inner = offsetRing(ring, Math.max(inset, lip + 0.5));
+  const n = ring.length / 2;
+  const white = new THREE.Color(1, 1, 1);
+  const top = eave + MANSARD_RISE;
+  let u = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const len = Math.hypot(outer[j * 2] - outer[i * 2], outer[j * 2 + 1] - outer[i * 2 + 1]);
+    const slope = Math.hypot(MANSARD_RISE, inset) / 2.5;
+    slopeBin.quad([outer[i * 2], eave, outer[i * 2 + 1], u / 2.5, 0], [outer[j * 2], eave, outer[j * 2 + 1], (u + len) / 2.5, 0],
+        [inner[j * 2], top, inner[j * 2 + 1], (u + len) / 2.5, slope], [inner[i * 2], top, inner[i * 2 + 1], u / 2.5, slope], white);
+    u += len;
+  }
+  // The flat strip between the parapet and the slope, and the top.
+  flatRoof(ring, eave - 0.05, topBin);
+  flatRoof(inner, top, topBin);
+}
+
+/**
+ * The outline moved inward by a distance, mitering each corner and capping
+ * how far a sharp corner can reach.
+ * @return {!Array<number>}
+ */
+function offsetRing(ring, d) {
+  const n = ring.length / 2;
+  // The winding decides which side of every edge is inside.
+  const sign = ringArea(ring) < 0 ? -1 : 1;
+  const normal = (i) => {
+    const j = (i + 1) % n;
+    const dx = ring[j * 2] - ring[i * 2];
+    const dz = ring[j * 2 + 1] - ring[i * 2 + 1];
+    const len = Math.hypot(dx, dz) || 1;
+    return [-dz / len * sign, dx / len * sign];
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = normal((i - 1 + n) % n);
+    const [bx, bz] = normal(i);
+    let mx = ax + bx;
+    let mz = az + bz;
+    const ml = Math.hypot(mx, mz) || 1;
+    mx /= ml;
+    mz /= ml;
+    const reach = Math.min(d / Math.max(0.5, mx * bx + mz * bz), d * 1.6);
+    out.push(ring[i * 2] + mx * reach, ring[i * 2 + 1] + mz * reach);
+  }
+  return out;
+}
+
+/** Queues limestone pinnacles at the four corners of a gabled hall. */
+function gablePinnacles(obb, eave, rise, out) {
+  const {cx, cz, ux, uz, halfLength, halfWidth} = obb;
+  for (const su of [-1, 1]) {
+    for (const sv of [-1, 1]) {
+      out.push([cx + ux * su * halfLength - uz * sv * halfWidth, eave, cz + uz * su * halfLength + ux * sv * halfWidth,
+        rise * 0.7 + 2.5]);
+    }
+  }
+}
+
+/** @return {!THREE.InstancedMesh} Every pinnacle: a slim shaft with a spire. */
+function pinnacleMesh(list, texture) {
+  const shaft = new THREE.CylinderGeometry(0.45, 0.55, 1, 8).translate(0, 0.5, 0);
+  const spire = new THREE.ConeGeometry(0.5, 1, 8).translate(0, 1.5, 0);
+  const pos = [...shaft.toNonIndexed().attributes.position.array, ...spire.toNonIndexed().attributes.position.array];
+  const uv = [...shaft.toNonIndexed().attributes.uv.array, ...spire.toNonIndexed().attributes.uv.array];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({map: texture}), list.length);
+  const m = new THREE.Matrix4();
+  list.forEach(([x, y, z, height], i) => {
+    m.makeScale(1, height / 2, 1).setPosition(x, y, z);
+    mesh.setMatrixAt(i, m);
+  });
+  return mesh;
 }
 
 /** Queues a battlement block every couple of meters along each roof edge. */

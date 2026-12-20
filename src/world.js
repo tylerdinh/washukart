@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import {buildBuildings} from './buildings.js';
+import {buildLandmarks} from './landmarks.js';
 import {mulberry32} from './rng.js';
 import {Terrain} from './terrain.js';
 import {
@@ -48,6 +49,7 @@ const ASPHALT = '#5a5d63';
  *   pxPerM: number,
  *   terrain: !Terrain,
  *   heightAt: function(number, number): number,
+ *   update: function(number),
  *   surfaceAt: function(number, number): number,
  *   collide: function(!Object, number): ?{nx: number, nz: number},
  *   placeAt: function(number, number): string,
@@ -82,6 +84,8 @@ export function buildWorld(campus, terrain, maxTexture) {
   group.add(buildBuildings(campus.buildings, passages, segments, heightAt, rng));
   group.add(...treeMeshes(campus.trees, segments, heightAt, rng));
   group.add(boundaryHedge(campus.bounds, heightAt));
+  const landmarks = buildLandmarks(campus, heightAt, segments);
+  group.add(landmarks.group);
 
   const named = campus.buildings.filter((b) => b.n).map((b) => ({name: b.n, ...centroid(b.p), ring: b.p}));
   const streets = campus.ways.filter((w) => w.n && !PATHS.has(w.t));
@@ -93,6 +97,8 @@ export function buildWorld(campus, terrain, maxTexture) {
     pxPerM: scale,
     terrain,
     heightAt,
+    /** Animates clocks, fountains and weather vanes. */
+    update: landmarks.update,
     surfaceAt(x, z) {
       const px = Math.floor(x - minX);
       const pz = Math.floor(z - minZ);

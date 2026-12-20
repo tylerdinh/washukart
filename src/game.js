@@ -347,7 +347,10 @@ function placeCamera(blend) {
   camera.position.z += (cz - camera.position.z) * blend;
   camera.position.y += (Math.max(k.y + 3.1, floor) - camera.position.y) * blend;
   camera.lookAt(k.x + Math.cos(k.heading) * 6, k.y + 1.5, k.z + Math.sin(k.heading) * 6);
-  const fov = 66 + (k.boosting ? 10 : 0) + Math.min(k.speed, 30) * 0.15;
+  // In portrait, widen the view so the road ahead still fits side to side.
+  const base = camera.aspect >= 1 ? 66 :
+    Math.min(100, 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(70) / 2) / camera.aspect) * 180 / Math.PI);
+  const fov = base + (k.boosting ? 10 : 0) + Math.min(k.speed, 30) * 0.15;
   camera.fov += (fov - camera.fov) * Math.min(1, blend * 2);
   camera.updateProjectionMatrix();
 }
@@ -499,6 +502,7 @@ function frame(now) {
   }
   const k = state.player.kart;
   setEngine(k.speed, readControls().throttle, ['free', 'race', 'countdown', 'results'].includes(state.mode));
+  state.world.update(now / 1000);
   sky.position.copy(camera.position);
   post.render(scene, camera);
 }

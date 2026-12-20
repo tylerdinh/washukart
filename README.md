@@ -6,6 +6,13 @@ Play it at **https://tylerdinh.github.io/washukart/**.
 
 An unofficial student project. Not affiliated with or endorsed by Washington University in St. Louis.
 
+## What's in it
+
+- **Race**: two laps of the Campus Loop against four CPU karts. Start under the gantry on Brookings's front steps, drive through the Brookings arch and across Brookings Quad, past Olin Library and Graham Chapel, around Mudd Field, and back along Forsyth Boulevard. Gold chevrons mark the way; paw tokens give an espresso (boost), a dining tray (thrown ahead) or a soda spill (dropped behind).
+- **Free drive**: the whole map, no rules.
+- **Traffic**: e-bike and e-scooter riders on the real paths and bike lanes. Hit one fast and you spin out.
+- **Landmarks**, placed where OpenStreetMap maps them: Brookings Hall's tower, turrets, arch and quad-side clock; Graham Chapel's pinnacles; Barry Flanagan's *Thinker on a Rock* ("the Bunny"); the George Washington statue; the Olympic Rings by Francis Field and its light towers; the South 40 clock tower; the Calder, *Weather Field No. 2* and other sculptures; the East End's steel Kemper Art Museum and glass Sumers Welcome Center; fountains, lamp posts and benches. Both clocks show the time in St. Louis.
+
 ## Controls
 
 | | Keyboard | Touch |
@@ -13,7 +20,9 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 | Drive | Arrow keys or WASD | Accelerates on its own; ◀ ▶ to steer |
 | Drift | Hold Space while turning, release to boost | Drift |
 | Brake / reverse | Down or S | Brake |
-| Reset | R | |
+| Item | Shift or E | Item |
+| Back on course | R | |
+| Pause | Esc | ❚❚ |
 
 ## Run it
 
@@ -28,9 +37,9 @@ npm test    # race progress and standings tests
 
 The world is baked into three JSON files by scripts in `scripts/`. Rerun them to pick up map changes:
 
-- `node scripts/osm.js` writes `src/campus.json` from [OpenStreetMap](https://www.openstreetmap.org/copyright): building footprints with heights, roads and paths (including passages through buildings, which become arches), lawns and other ground, and trees. © OpenStreetMap contributors, under the ODbL.
+- `node scripts/osm.js` writes `src/campus.json` from [OpenStreetMap](https://www.openstreetmap.org/copyright): building footprints with heights, roads and paths (including passages through buildings, which become arches), lawns and other ground, trees, lamp posts, benches, artworks, fountains and towers. © OpenStreetMap contributors, under the ODbL.
 - `node scripts/elevation.js` writes `src/terrain.json`, a 16 m elevation grid from the USGS 3DEP 10 m model through [OpenTopoData](https://www.opentopodata.org/). This is what puts Brookings on its rise above the front steps.
-- `node scripts/route.js` writes `src/route.json`, the race loop: the shortest way along mapped paths through a list of landmarks, checked for clearance from every wall.
+- `node scripts/route.js` writes `src/route.json`, the race loop: the shortest way along mapped paths through a list of landmarks, kept clear of walls and out of passages too tight for a pack of karts, with each sample's clearance so CPU drivers keep to the middle where it's narrow.
 
 The map area and its projection to meters are in `scripts/geo.js`.
 

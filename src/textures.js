@@ -144,6 +144,61 @@ export function brickWindowTexture(brick) {
   return toTexture(c);
 }
 
+/** @return {!THREE.CanvasTexture} A glass curtain wall with slim mullions, one bay per tile. */
+export function glassWallTexture() {
+  const [c, g] = canvas2d(128, 128);
+  const sky = g.createLinearGradient(0, 0, 128, 128);
+  sky.addColorStop(0, '#a9cbe4');
+  sky.addColorStop(0.5, '#5d86ab');
+  sky.addColorStop(1, '#2f4a66');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(255,255,255,0.18)';
+  g.beginPath();
+  g.moveTo(10, 128);
+  g.lineTo(60, 0);
+  g.lineTo(80, 0);
+  g.lineTo(30, 128);
+  g.fill();
+  g.fillStyle = '#d8dde2';
+  for (const x of [0, 64]) g.fillRect(x, 0, 4, 128);
+  for (const y of [0, 64]) g.fillRect(0, y, 128, 3);
+  return toTexture(c);
+}
+
+/** @return {!THREE.CanvasTexture} Polished stainless-steel panels, as on the Kemper Art Museum. */
+export function steelPanelTexture() {
+  const rng = mulberry32(43);
+  const [c, g] = canvas2d(128, 128);
+  for (let y = 0; y < 128; y += 32) {
+    for (let x = 0; x < 128; x += 64) {
+      const panel = g.createLinearGradient(x, y, x + 64, y + 32);
+      const v = 185 + Math.floor(rng() * 40);
+      panel.addColorStop(0, `rgb(${v},${v + 4},${v + 8})`);
+      panel.addColorStop(0.5, `rgb(${v + 25},${v + 28},${v + 30})`);
+      panel.addColorStop(1, `rgb(${v - 30},${v - 26},${v - 22})`);
+      g.fillStyle = panel;
+      g.fillRect(x + 1, y + 1, 62, 30);
+    }
+  }
+  return toTexture(c);
+}
+
+/** @return {!THREE.CanvasTexture} Pale limestone with wide modern windows. */
+export function limestoneWindowTexture() {
+  const rng = mulberry32(47);
+  const [c, g] = canvas2d(128, 128);
+  stoneCourses(g, 128, 128, '#e4dac6', '#cfc3ab', 22, rng);
+  const glass = g.createLinearGradient(0, 30, 0, 96);
+  glass.addColorStop(0, '#8fb0d1');
+  glass.addColorStop(1, '#25374c');
+  g.fillStyle = glass;
+  g.fillRect(12, 34, 104, 58);
+  g.fillStyle = '#5b6168';
+  for (const x of [12, 46, 80, 114]) g.fillRect(x, 34, 2, 58);
+  return toTexture(c);
+}
+
 /** @return {!THREE.CanvasTexture} Smooth limestone, for trim and battlements. */
 export function limestoneTexture() {
   const rng = mulberry32(5);
