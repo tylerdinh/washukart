@@ -1,33 +1,34 @@
 @font-face {
-  font-family: 'Barlow Condensed';
-  font-style: italic;
-  font-weight: 600;
+  font-family: 'Russo One';
+  font-style: normal;
+  font-weight: 400;
   font-display: swap;
-  src: url(fonts/barlow-condensed-600-italic.woff2) format('woff2');
+  src: url(fonts/russo-one.woff2) format('woff2');
+}
+
+/* The title logo's lettering, by Numerosity on DaFont, free for any use. */
+@font-face {
+  font-family: 'Mayro Kart Retro';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url(fonts/mayro-kart-retro.ttf) format('truetype');
 }
 
 @font-face {
-  font-family: 'Barlow Condensed';
-  font-style: italic;
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/silkscreen-400.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url(fonts/barlow-condensed-700-italic.woff2) format('woff2');
-}
-
-@font-face {
-  font-family: 'Barlow Condensed';
-  font-style: italic;
-  font-weight: 800;
-  font-display: swap;
-  src: url(fonts/barlow-condensed-800-italic.woff2) format('woff2');
-}
-
-@font-face {
-  font-family: 'Barlow Condensed';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url(fonts/barlow-condensed-600.woff2) format('woff2');
+  src: url(fonts/silkscreen-700.woff2) format('woff2');
 }
 
 @font-face {
@@ -39,19 +40,44 @@
 }
 
 /*
- * The look of a mid-2000s extreme-sports racer: small dark angled tabs,
- * yellow labels over white values, condensed italic type and LED timers.
+ * The look of an early-2000s extreme-sports racer on a 480i television.
+ * Numbers and titles in a heavy slanted face with chrome or gold gradient
+ * fills and hard black outlines; labels in a pixel face; nothing boxed on
+ * the HUD; grimy navy menus with caution-tape swooshes, masking tape and
+ * grain; an orange bar for whatever is selected; announcements stamped on;
+ * and scanlines over everything.
  */
 :root {
   --tab: rgba(16, 20, 28, 0.74);
   --edge: rgba(255, 255, 255, 0.22);
-  --label: #f2d031;
+  --label: #fcc129;
   --value: #ffffff;
-  --muted: #aab4c2;
+  --muted: #9fb0c4;
   --behind: #ff3b30;
   --ahead: #3dff6e;
-  --ink: #10141c;
+  --ink: #0b0b10;
+  --navy: #142441;
+  --blue: #2560c0;
+  --gunmetal: #4a4c4f;
+  --select: #ff7a00;
+  --gold: #fcc129;
+  --landed: #6dff4a;
+  --bailed: #ff3a2e;
+  --cyan: #7ed0cc;
   --slant: 18px;
+  --display: 'Russo One', 'Arial Black', sans-serif;
+  --wide: 'Silkscreen', 'Courier New', monospace;
+  /* Gradient fills for numbers and titles, split at a hard horizon the way
+     chrome lettering was airbrushed. */
+  --chrome: linear-gradient(180deg, #ffffff 0%, #e9eef4 38%, #8e9aa8 50%, #f6f8fb 53%, #c2cbd6 100%);
+  --gilt: linear-gradient(180deg, #fffbd2 0%, #ffe24a 32%, #ffb000 52%, #e86a00 54%, #ff9a1a 80%, #ffd36b 100%);
+  --outline: drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 2px 0 var(--ink))
+    drop-shadow(0 -2px 0 var(--ink)) drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.55));
+  --pixel-outline: 2px 0 0 var(--ink), -2px 0 0 var(--ink), 0 2px 0 var(--ink), 0 -2px 0 var(--ink),
+    2px 2px 0 var(--ink), -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 4px 4px 0 rgba(0, 0, 0, 0.5);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.9 0 0 0 -0.32'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --scuff: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.5 -0.28'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23s)'/%3E%3C/svg%3E");
+  --hard: 3px 3px 0 #000;
   color-scheme: dark;
 }
 
@@ -66,9 +92,9 @@ body {
   overflow: hidden;
   background: #10141c;
   color: var(--value);
-  font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  font-family: var(--display);
   font-style: italic;
-  font-weight: 700;
+  font-weight: 400;
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
@@ -80,6 +106,18 @@ body {
   display: block;
   width: 100vw;
   height: 100vh;
+}
+
+/* A 480i set: scanlines and a dark vignette over everything. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.42) 100%);
 }
 
 button {
@@ -144,18 +182,21 @@ button {
 .logo {
   align-self: center;
   margin: 0;
+  font-family: 'Mayro Kart Retro', var(--display);
+  font-style: normal;
   text-align: center;
   line-height: 1;
 }
 
 .logo-top {
   display: block;
-  margin-bottom: -0.45em;
+  margin-bottom: 0.08em;
   font-size: clamp(2.2rem, 7vw, 3.6rem);
-  font-weight: 800;
+  font-weight: 400;
   letter-spacing: 0.04em;
   -webkit-text-stroke: 8px var(--ink);
   paint-order: stroke fill;
+  transform: rotate(-3deg);
 }
 
 .logo-main {
@@ -202,7 +243,9 @@ button {
   width: max-content;
   margin: 0.5rem auto 0;
   padding: 4px 30px;
+  font-family: var(--display);
   font-size: clamp(1rem, 2.6vw, 1.5rem);
+  font-style: italic;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--label);
@@ -212,10 +255,49 @@ button {
 
 .press {
   margin: 0 0 18vh;
-  font-size: 1.9rem;
-  font-weight: 600;
-  color: #e9edf2;
-  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+  font-family: var(--display);
+  font-size: 2rem;
+  font-style: italic;
+  font-weight: 400;
+  text-transform: uppercase;
+  color: var(--gold);
+  -webkit-text-stroke: 6px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: var(--hard);
+}
+
+/* Loading: each letter hops in turn. */
+.press .loading i {
+  display: inline-block;
+  font-style: inherit;
+  animation: hop 0.9s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 70ms);
+}
+
+@keyframes hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-14px);
+  }
+}
+
+.results .rival {
+  margin-left: 10px;
+  padding: 1px 8px 2px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+  vertical-align: 3px;
+  color: #fff;
+  background: #c8121a;
+  -webkit-text-stroke: 0;
+  text-shadow: 2px 2px 0 var(--ink);
 }
 
 .ready .press {
@@ -230,88 +312,157 @@ button {
 
 .fineprint {
   margin: 0;
+  font-family: var(--wide);
   font-style: normal;
-  font-weight: 600;
-  font-size: 0.8rem;
+  font-weight: 400;
+  font-size: 8px;
   text-align: center;
-  color: rgba(255, 255, 255, 0.75);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 1px 1px 0 #000;
 }
 
-/* Menu screens: a gritty blue-gray panel with the logo repeated faintly
-   across the top, a list down the left, and a preview on the right. */
+/* Menu screens: deep navy with a halftone, hazard-orange swooshes across
+   the top and bottom, the logo repeated faintly, a list of dark stripes
+   running off the left edge with a solid orange bar for the selection,
+   a preview on the right in a film-strip frame, and a button legend. */
 .menu-screen {
   position: fixed;
   inset: 0;
   padding: 44px 70px 34px;
   background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 5px),
-    linear-gradient(160deg, rgba(38, 52, 74, 0.95), rgba(18, 24, 36, 0.97) 60%);
+    var(--grain),
+    var(--scuff),
+    radial-gradient(circle, rgba(255, 255, 255, 0.06) 1.2px, transparent 1.6px) 0 0 / 7px 7px,
+    linear-gradient(170deg, #1d3766, var(--navy) 55%, #0b1428);
 }
 
 .menu-screen.overlay {
   background:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 5px),
-    linear-gradient(90deg, rgba(18, 24, 36, 0.92) 0%, rgba(18, 24, 36, 0.8) 45%, rgba(18, 24, 36, 0.25) 100%);
+    var(--grain),
+    radial-gradient(circle, rgba(255, 255, 255, 0.05) 1.2px, transparent 1.6px) 0 0 / 7px 7px,
+    linear-gradient(90deg, rgba(20, 36, 65, 0.94) 0%, rgba(20, 36, 65, 0.82) 45%, rgba(20, 36, 65, 0.2) 100%);
+}
+
+.menu-screen::before,
+.menu-screen::after {
+  content: '';
+  position: absolute;
+  left: -5%;
+  right: -5%;
+  height: 22px;
+  background:
+    var(--grain),
+    repeating-linear-gradient(-45deg, var(--gold) 0 16px, #15161a 16px 32px);
+  border-top: 2px solid rgba(0, 0, 0, 0.6);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.6);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.menu-screen::before {
+  top: 14px;
+  transform: rotate(-1.2deg);
+}
+
+.menu-screen::after {
+  bottom: 12px;
+  transform: rotate(0.8deg);
 }
 
 .band {
   position: absolute;
   left: 0;
   right: 0;
-  top: 34px;
+  top: 40px;
   overflow: hidden;
   white-space: nowrap;
+  font-family: var(--display);
   font-size: 2.75rem;
-  font-weight: 800;
+  font-style: italic;
   letter-spacing: 0.04em;
-  color: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.05);
 }
 
 .heading {
   position: relative;
-  margin: 0 0 40px;
-  font-size: 2.5rem;
-  font-weight: 800;
+  display: inline-block;
+  margin: 0 0 40px -70px;
+  padding: 6px 54px 8px 70px;
+  font-family: var(--display);
+  font-size: 2.3rem;
+  font-style: italic;
+  font-weight: 400;
   text-transform: uppercase;
+  background: var(--grain), linear-gradient(180deg, #3b7be0, var(--blue) 50%, #1a4590 52%, #2a63c4);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 5px 0 var(--select), 0 9px 0 rgba(0, 0, 0, 0.35);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 26px) 100%, 0 100%);
+}
+
+.heading span {
+  color: transparent;
+  background: var(--chrome);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: var(--outline);
 }
 
 .menu-list {
   display: grid;
-  gap: 10px;
-  width: min(440px, 100%);
+  gap: 6px;
+  width: min(510px, calc(100% + 70px));
+  margin-left: -70px;
 }
 
 .menu-list button {
-  padding: 8px 32px 10px 20px;
-  font-size: 2.1rem;
-  font-weight: 700;
+  position: relative;
+  padding: 9px 40px 10px 90px;
+  font-family: var(--display);
+  font-size: 1.9rem;
+  font-style: italic;
+  font-weight: 400;
   line-height: 1;
   text-align: left;
   text-transform: uppercase;
-  color: #c9d1dc;
-  background: rgba(10, 14, 22, 0.6);
+  color: #b8c3d1;
+  background: var(--grain), linear-gradient(180deg, rgba(40, 50, 70, 0.7), rgba(4, 8, 18, 0.7) 50%, rgba(10, 14, 26, 0.7));
   border: 0;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
 }
 
 .menu-list button small {
   display: block;
-  margin-top: 3px;
-  font-size: 1.05rem;
-  font-weight: 600;
+  margin-top: 5px;
+  font-family: var(--display);
+  font-size: 0.95rem;
   text-transform: none;
-  color: #8f9aa8;
+  color: #8292a6;
 }
 
 .menu-list button.selected {
-  color: var(--label);
-  background: rgba(255, 255, 255, 0.13);
-  box-shadow: inset 4px 0 0 var(--label);
+  color: #fff;
+  background: var(--grain), linear-gradient(180deg, #ffb24a, var(--select) 48%, #c84f00 52%, #ff8a1c);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: var(--hard);
+}
+
+.menu-list button.selected::before {
+  content: '';
+  position: absolute;
+  left: 62px;
+  top: 14px;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-left: 13px solid #fff;
+  filter: drop-shadow(2px 2px 0 var(--ink));
 }
 
 .menu-list button.selected small {
-  color: #e6eaf0;
+  color: #fff;
+  -webkit-text-stroke: 0;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
 }
 
 body:not(.ready) .menu-list button {
@@ -330,8 +481,42 @@ body:not(.ready) .menu-list button {
   display: grid;
   place-items: center;
   height: 300px;
-  background: rgba(6, 9, 14, 0.6);
-  border: 2px solid rgba(255, 255, 255, 0.35);
+  padding: 22px 0;
+  background:
+    var(--grain),
+    repeating-linear-gradient(90deg, transparent 0 10px, #d9dde2 10px 22px, transparent 22px 34px) 0 5px / 100% 10px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 10px, #d9dde2 10px 22px, transparent 22px 34px) 0 calc(100% - 5px) / 100% 10px no-repeat,
+    linear-gradient(#08090c, #08090c) 0 0 / 100% 20px no-repeat,
+    linear-gradient(#08090c, #08090c) 0 100% / 100% 20px no-repeat,
+    rgba(6, 9, 14, 0.8);
+  border: 3px solid #08090c;
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
+  transform: rotate(-1deg);
+}
+
+/* Masking tape holding the preview up. */
+.preview::before,
+.preview::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  width: 120px;
+  height: 28px;
+  background: var(--grain), rgba(232, 220, 180, 0.86);
+  box-shadow: 1px 2px 0 rgba(0, 0, 0, 0.25);
+  clip-path: polygon(3% 0, 97% 4%, 100% 50%, 96% 100%, 2% 96%, 0 40%);
+}
+
+.preview::before {
+  top: -8px;
+  left: -34px;
+  transform: rotate(-32deg);
+}
+
+.preview::after {
+  top: 290px;
+  right: -36px;
+  transform: rotate(-28deg);
 }
 
 .frame svg {
@@ -355,14 +540,20 @@ body:not(.ready) .menu-list button {
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 24px;
-  margin: 14px 0 0;
+  gap: 6px 24px;
+  margin: 18px 0 0;
   font-size: 1.35rem;
 }
 
 .facts dt {
-  font-weight: 600;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 1.7;
   color: var(--label);
+  text-shadow: var(--pixel-outline);
 }
 
 .facts dd {
@@ -386,16 +577,22 @@ body:not(.ready) .menu-list button {
 
 .help {
   position: absolute;
-  left: 70px;
-  bottom: 30px;
+  left: 0;
+  bottom: 46px;
   margin: 0;
-  font-weight: 600;
-  font-size: 1.1rem;
-  color: var(--muted);
+  padding: 8px 44px 8px 70px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 400;
+  text-transform: uppercase;
+  color: #e6ebf2;
+  background: var(--grain), rgba(4, 8, 18, 0.8);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
 }
 
 .results {
-  width: min(560px, 100%);
+  width: min(630px, calc(100% + 70px));
   margin: 0 0 14px;
   padding: 0;
   list-style: none;
@@ -405,11 +602,14 @@ body:not(.ready) .menu-list button {
   display: grid;
   grid-template-columns: 3.2em 1fr auto;
   align-items: baseline;
-  margin-bottom: 6px;
-  padding: 6px 30px 7px 16px;
-  font-size: 1.5rem;
-  background: rgba(10, 14, 22, 0.6);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  margin: 0 0 5px -70px;
+  padding: 7px 36px 8px 86px;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-style: italic;
+  font-weight: 400;
+  background: var(--grain), linear-gradient(180deg, rgba(40, 50, 70, 0.7), rgba(4, 8, 18, 0.7) 50%, rgba(10, 14, 26, 0.7));
+  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
 }
 
 .results li span:first-child {
@@ -421,8 +621,9 @@ body:not(.ready) .menu-list button {
 }
 
 .results li.you {
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 4px 0 0 var(--label);
+  background: var(--grain), linear-gradient(180deg, #ffb24a, var(--select) 48%, #c84f00 52%, #ff8a1c);
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
 }
 
 .best-line {
@@ -432,8 +633,8 @@ body:not(.ready) .menu-list button {
   color: var(--muted);
 }
 
-/* HUD: no panels. Chunky white italics with a heavy dark outline float
-   straight over the action. */
+/* HUD: no panels. Heavy slanted numbers with a hard black outline and an
+   offset shadow float straight over the action, labels in small wide caps. */
 
 .hud > :not(.pause-button) {
   pointer-events: none;
@@ -450,17 +651,19 @@ body:not(.racing) .race-only {
 .flyin,
 .location,
 .pause-button {
-  font-weight: 800;
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 400;
   -webkit-text-stroke: 7px var(--ink);
   paint-order: stroke fill;
-  text-shadow: 3px 4px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: var(--hard);
 }
 
 .pos {
   position: fixed;
-  top: max(10px, env(safe-area-inset-top));
+  top: max(8px, env(safe-area-inset-top));
   left: 26px;
-  font-size: 5.4rem;
+  font-size: 5.6rem;
   line-height: 1;
 }
 
@@ -505,20 +708,66 @@ body:not(.racing) .race-only {
 }
 
 .lap span {
-  font-size: 0.5em;
-  -webkit-text-stroke-width: 5px;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-/* Race progress: a thin double rail with a marker for every racer. */
+/* Numbers in chrome, or gold for what's good: a gradient fill clipped to
+   the letters, outlined by stacked hard shadows. */
+.pos b,
+.pos sup,
+.lap b,
+.readout .speed b,
+.readout .clock,
+.hype .word i {
+  color: transparent;
+  background: var(--chrome);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  filter: var(--outline);
+}
+
+.pos.p1 b,
+.pos.p1 sup,
+.readout.boost .speed b,
+.tricks .points,
+.item,
+.hype .word i.on {
+  color: transparent;
+  background: var(--gilt);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  filter: var(--outline);
+}
+
+/* Small labels in the pixel face, outlined square. */
+.lap span,
+.readout .speed span,
+.location,
+.pause-button,
+.tricks .names {
+  font-family: var(--wide);
+  font-style: normal;
+  font-weight: 700;
+  -webkit-text-stroke: 0;
+  text-shadow: var(--pixel-outline);
+}
+
+/* Race progress: a steel pipe with a pennant for every racer. */
 .progress {
   position: fixed;
   left: 54px;
   top: 128px;
   bottom: 170px;
-  width: 10px;
-  border-left: 2px solid rgba(255, 255, 255, 0.9);
-  border-right: 2px solid rgba(255, 255, 255, 0.9);
-  filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.6));
+  width: 9px;
+  background: linear-gradient(90deg, #6f7a86, #f2f5f8 40%, #9aa5b1 60%, #4d5560);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
 }
 
 .progress::before,
@@ -526,64 +775,62 @@ body:not(.racing) .race-only {
   content: '';
   position: absolute;
   left: 50%;
-  width: 14px;
-  height: 14px;
-  border: 2px solid #fff;
+  width: 16px;
+  height: 16px;
+  background: var(--gold);
+  border: 2px solid var(--ink);
   transform: translateX(-50%) rotate(45deg);
 }
 
 .progress::before {
-  top: -14px;
+  top: -16px;
 }
 
 .progress::after {
-  bottom: -14px;
+  bottom: -16px;
 }
 
 .progress i {
   position: absolute;
-  left: -16px;
+  left: -18px;
   width: 0;
   height: 0;
   border-top: 7px solid transparent;
   border-bottom: 7px solid transparent;
   border-left: 14px solid var(--c);
+  filter: drop-shadow(1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink));
   transform: translateY(50%);
   transition: bottom 120ms linear;
 }
 
 .progress i.you {
-  left: -22px;
+  left: -24px;
   border-top-width: 10px;
   border-bottom-width: 10px;
   border-left-width: 20px;
-  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff);
+  filter: drop-shadow(2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 -2px 0 #fff);
   z-index: 1;
 }
 
-/* Drift charge: chevrons stack up a rail as a drift charges, and drain
-   while the boost it earned runs. */
+/* Drift charge: a strip of chevrons along the bottom that fills through
+   the spark colors as a drift charges, and drains while its boost runs. */
 .charge {
   position: fixed;
-  right: 40px;
-  top: 170px;
-  bottom: 190px;
+  left: 50%;
+  bottom: 22px;
   display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-start;
-  gap: 5px;
-  width: 44px;
-  padding: 10px 0;
-  border-left: 2px solid rgba(255, 255, 255, 0.85);
-  border-right: 2px solid rgba(255, 255, 255, 0.85);
-  filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.6));
+  gap: 4px;
+  padding: 5px 16px;
+  background: rgba(4, 8, 18, 0.55);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  transform: translateX(-50%);
 }
 
 .charge i {
-  height: 12px;
-  margin: 0 4px;
-  background: rgba(255, 255, 255, 0.16);
-  clip-path: polygon(0 100%, 50% 0, 100% 100%, 50% 55%);
+  width: 22px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.18);
+  clip-path: polygon(0 0, 55% 0, 100% 50%, 55% 100%, 0 100%, 45% 50%);
 }
 
 .charge i.on {
@@ -595,7 +842,7 @@ body:not(.racing) .race-only {
   top: calc(max(18px, env(safe-area-inset-top)) + 62px);
   right: 30px;
   font-size: 1.9rem;
-  color: #ffd43b;
+  color: var(--gold);
   text-transform: uppercase;
 }
 
@@ -607,9 +854,9 @@ body:not(.racing) .race-only {
   position: fixed;
   top: max(22px, env(safe-area-inset-top));
   left: 50%;
-  font-size: 1.5rem;
+  font-size: 16px;
+  text-transform: uppercase;
   white-space: nowrap;
-  -webkit-text-stroke-width: 5px;
   transform: translateX(-50%);
   transition: opacity 300ms ease;
 }
@@ -627,14 +874,15 @@ body:not(.racing) .race-only {
 }
 
 .readout .speed b {
-  font-size: 4rem;
+  font-size: 4.2rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
 .readout .speed span {
   margin-left: 10px;
-  font-size: 2rem;
-  -webkit-text-stroke-width: 5px;
+  font-size: 16px;
+  text-transform: uppercase;
 }
 
 .readout.boost .speed b {
@@ -642,7 +890,7 @@ body:not(.racing) .race-only {
 }
 
 .readout .clock {
-  font-size: 3rem;
+  font-size: 2.6rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -654,69 +902,285 @@ body:not(.racing) .race-only {
   height: 220px;
 }
 
-/* Callouts: boost calls for what earned you something, a small yellow
-   ticker for everything else, and big words that fly across. */
-/* What earned the player something: outlined italic caps, no box, in the
-   color of the boost it gave, sliding in fast and drifting off. */
+/* Hype meter: a tall stack of chevron cells up the right edge, yellow at
+   the bottom through orange to red at the top, with the word above it
+   lighting a letter a quarter at a time. Full, the orb on top pulses and
+   the cells flash while hype mode drains them. */
+.hype {
+  position: fixed;
+  right: 34px;
+  top: 150px;
+  bottom: 250px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 46px;
+}
+
+.hype span {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 5px;
+  background: rgba(4, 8, 18, 0.55);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+}
+
+.hype span i {
+  flex: 1;
+  background: linear-gradient(90deg, #8ea6b2, #c9d6dc 50%, #7f95a1);
+  opacity: 0.45;
+  clip-path: polygon(0 100%, 50% 50%, 100% 100%, 100% 50%, 50% 0, 0 50%);
+}
+
+.hype.full span i {
+  animation: hype-flash 0.25s steps(2) infinite;
+}
+
+.hype span i.on {
+  opacity: 1;
+  background: #d4b81e;
+}
+
+.hype span i.on:nth-child(n + 6) {
+  background: #ff8a1c;
+}
+
+.hype span i.on:nth-child(n + 12) {
+  background: #ff3a2e;
+}
+
+@keyframes hype-flash {
+  50% {
+    filter: brightness(1.6);
+  }
+}
+
+.hype .word {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 8px;
+  font-family: var(--display);
+  font-size: 1.9rem;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 0.9;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: var(--hard);
+}
+
+.hype .word i {
+  color: #6d7c88;
+  font-style: inherit;
+}
+
+.hype .word i.on {
+  color: var(--gold);
+}
+
+.hype.full .word i {
+  color: #ff3a2e;
+  animation: hype-flash 0.3s steps(2) infinite;
+}
+
+.hype .orb {
+  order: -1;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 6px;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #9aa7b2 35%, #3a434c 100%);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+.hype.full .orb {
+  background: radial-gradient(circle at 35% 30%, #fff3c0, #ff5a2e 40%, #8a0d0d 100%);
+  animation: orb 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes orb {
+  to {
+    transform: scale(1.25);
+  }
+}
+
+/* The trick string: names joined with plus signs in wide caps, the
+   points and multiplier beneath in heavy slanted numbers. Landed, it turns
+   green and pops; bailed, it turns red and shakes apart. */
+.tricks {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 64px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tricks .names {
+  font-size: 16px;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+.tricks .points {
+  margin-top: 4px;
+  font-family: var(--display);
+  font-size: 2.6rem;
+  font-style: italic;
+}
+
+.tricks[data-kind='landed'] .names,
+.tricks[data-kind='landed'] .points {
+  color: var(--landed);
+}
+
+.tricks[data-kind='landed'] .points {
+  color: transparent;
+  background: linear-gradient(180deg, #eaffd8 0%, #8dff5a 45%, #2fb51a 54%, #6dff4a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.tricks[data-kind='bailed'] .points {
+  color: transparent;
+  background: linear-gradient(180deg, #ffe0d8 0%, #ff6a4a 45%, #b0120a 54%, #ff3a2e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.tricks[data-kind='bailed'] .names,
+.tricks[data-kind='bailed'] .points {
+  color: var(--bailed);
+  text-transform: uppercase;
+}
+
+.tricks.pop[data-kind='landed'] {
+  animation: pop 320ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.tricks.pop[data-kind='bailed'] {
+  animation: shatter 1.3s ease-in forwards;
+}
+
+@keyframes shatter {
+  0%,
+  8%,
+  16% {
+    transform: translateX(-6px);
+  }
+  4%,
+  12% {
+    transform: translateX(6px);
+  }
+  60% {
+    opacity: 1;
+    letter-spacing: normal;
+    filter: none;
+  }
+  100% {
+    opacity: 0;
+    letter-spacing: 0.4em;
+    filter: blur(2px);
+  }
+}
+
+/* Callouts: what earned a boost is stamped on at the top, in its color;
+   everything else slides in on a band from the left edge; big words slam
+   onto the middle of the screen. */
 .pill {
   position: fixed;
   top: 96px;
   left: 0;
   right: 0;
-  font-size: 2.6rem;
-  font-weight: 800;
+  font-family: var(--display);
+  font-size: 2.5rem;
+  font-style: italic;
+  font-weight: 400;
   text-align: center;
   text-transform: uppercase;
   white-space: nowrap;
-  color: var(--boost, #ffd43b);
-  -webkit-text-stroke: 7px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 3px 4px 0 rgba(0, 0, 0, 0.35);
   opacity: 0;
 }
 
-.pill.show {
-  animation: boost-call 1.3s ease-out forwards;
+.pill span {
+  color: transparent;
+  background: linear-gradient(180deg, #ffffff 0%, var(--boost, var(--gold)) 46%,
+    color-mix(in srgb, var(--boost, var(--gold)), #000 38%) 54%, var(--boost, var(--gold)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: var(--outline);
 }
 
-@keyframes boost-call {
+.pill.show {
+  animation: stamp 1.3s ease-out forwards;
+}
+
+@keyframes stamp {
   0% {
     opacity: 0;
-    transform: translateX(-80px) skewX(-12deg);
+    transform: scale(1.7) rotate(-4deg);
   }
-  12% {
+  10% {
     opacity: 1;
-    transform: translateX(0) skewX(-12deg);
+    transform: scale(0.94) rotate(-2deg);
   }
+  16%,
   75% {
     opacity: 1;
-    transform: translateX(14px) skewX(-12deg);
+    transform: scale(1) rotate(-2deg);
   }
   100% {
     opacity: 0;
-    transform: translateX(60px) skewX(-12deg);
+    transform: scale(1) rotate(-2deg);
   }
 }
 
 .ticker {
   position: fixed;
   left: 0;
-  right: 0;
-  bottom: 22px;
-  text-align: center;
-  font-size: 1.5rem;
-  color: #ffd43b;
+  top: 64%;
+  padding: 8px 80px 8px 30px;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-style: italic;
+  font-weight: 400;
+  color: #fff;
+  background: var(--grain), linear-gradient(90deg, rgba(20, 36, 65, 0.95) 60%, transparent);
+  border-top: 3px solid var(--gold);
   -webkit-text-stroke: 4px var(--ink);
   paint-order: stroke fill;
+  text-shadow: 2px 2px 0 #000;
   opacity: 0;
 }
 
 .ticker.bad {
-  color: #ff5a4a;
+  background: var(--grain), linear-gradient(90deg, rgba(150, 18, 18, 0.95) 60%, transparent);
+  border-top-color: #ff6a4a;
 }
 
 .ticker.show {
-  animation: fade 2s ease-out forwards;
+  animation: band 2s ease-out forwards;
+}
+
+@keyframes band {
+  0% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  10%,
+  80% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0);
+  }
 }
 
 @keyframes fade {
@@ -731,33 +1195,48 @@ body:not(.racing) .race-only {
 
 .flyin {
   position: fixed;
-  top: 34%;
+  top: 32%;
   left: 0;
   right: 0;
   text-align: center;
   font-size: clamp(3.4rem, 11vw, 7rem);
   text-transform: uppercase;
-  -webkit-text-stroke-width: 10px;
   opacity: 0;
 }
 
-.flyin.show {
-  animation: fly 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+.flyin span {
+  color: transparent;
+  background: var(--chrome);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  filter: drop-shadow(3px 0 0 var(--select)) drop-shadow(-3px 0 0 var(--select)) drop-shadow(0 3px 0 var(--select))
+    drop-shadow(0 -3px 0 var(--select)) drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink))
+    drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)) drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
 }
 
-@keyframes fly {
+.flyin.show {
+  animation: slam 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+@keyframes slam {
   0% {
     opacity: 0;
-    transform: translateX(60vw) skewX(-12deg);
+    transform: scale(1.8) rotate(-4deg);
   }
-  15%,
-  75% {
+  12% {
     opacity: 1;
-    transform: translateX(0) skewX(-12deg);
+    transform: scale(0.92) rotate(-4deg);
+  }
+  20%,
+  78% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
   }
   100% {
     opacity: 0;
-    transform: translateX(-60vw) skewX(-12deg);
+    transform: scale(1.1) rotate(-4deg);
   }
 }
 
@@ -796,11 +1275,14 @@ body:not(.racing) .race-only {
 .banner {
   position: fixed;
   left: 50%;
-  font-weight: 800;
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 400;
   text-transform: uppercase;
   white-space: nowrap;
   -webkit-text-stroke: 6px var(--ink);
   paint-order: stroke fill;
+  text-shadow: var(--hard);
   transform: translateX(-50%);
 }
 
@@ -820,13 +1302,13 @@ body:not(.racing) .race-only {
 .pause-button {
   position: fixed;
   right: 30px;
-  top: calc(max(18px, env(safe-area-inset-top)) + 106px);
+  top: calc(max(18px, env(safe-area-inset-top)) + 100px);
   padding: 0;
-  font-size: 1.2rem;
+  font-size: 16px;
+  text-transform: uppercase;
   color: #fff;
   background: none;
   border: 0;
-  -webkit-text-stroke-width: 4px;
 }
 
 body:not(.racing) .pause-button {
@@ -834,7 +1316,7 @@ body:not(.racing) .pause-button {
 }
 
 body:not(.racing) .charge {
-  top: 70px;
+  bottom: 22px;
 }
 
 /* Touch */
@@ -863,12 +1345,15 @@ body:not(.racing) .charge {
 .pad button {
   width: 74px;
   height: 74px;
-  font-size: 1.5rem;
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-style: italic;
   text-transform: uppercase;
   color: #fff;
-  background: rgba(16, 20, 28, 0.6);
-  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 36, 65, 0.7);
+  border: 3px solid var(--ink);
   border-radius: 50%;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(255, 255, 255, 0.3);
   pointer-events: auto;
   touch-action: none;
 }
@@ -885,7 +1370,7 @@ body:not(.racing) .charge {
 }
 
 .pad button.down {
-  background: rgba(242, 208, 49, 0.4);
+  background: var(--select);
 }
 
 .touch .pos {
@@ -902,11 +1387,12 @@ body:not(.racing) .charge {
   bottom: 330px;
 }
 
+.touch .tricks {
+  bottom: 150px;
+}
+
 .touch .charge {
-  right: 20px;
-  top: 190px;
-  bottom: 360px;
-  width: 32px;
+  bottom: 108px;
 }
 
 .touch .item {
@@ -926,6 +1412,13 @@ body:not(.racing) .charge {
   font-size: 2rem;
 }
 
+.touch .hype {
+  right: 14px;
+  top: 140px;
+  bottom: 330px;
+  width: 34px;
+}
+
 .touch .minimap {
   right: 6px;
   bottom: 110px;
@@ -934,7 +1427,7 @@ body:not(.racing) .charge {
 }
 
 .touch .ticker {
-  bottom: 112px;
+  top: 52%;
 }
 
 .touch .location {

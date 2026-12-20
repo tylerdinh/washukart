@@ -3,11 +3,15 @@
  */
 
 import * as THREE from 'three';
+import {POSES, Rider, mirror, nudge} from './rider.js';
 import {glowTexture} from './textures.js';
+import {Air, chooseGrab} from './tricks.js';
 import {Surface} from './world.js';
 
 const MAX_SPEED = 26;
 const BOOST_SPEED = 36;
+/** Top speed in hype mode. */
+const HYPE_SPEED = 41;
 const ACCEL = 22;
 const BOOST_ACCEL = 45;
 const BRAKE = 30;
@@ -17,16 +21,44 @@ const TURN_RATE = 2.4;
 const GRIP = 10;
 const RADIUS = 1.1;
 const GRAVITY = 22;
+/** Gravity once launched off a jump: floatier, to leave time for tricks. */
+export const AIR_GRAVITY = 12;
 const HOP_SPEED = 3.6;
+/** The fastest the ground can lift a kart, in m/s: a ramp at hype speed, with room to spare. */
+const MAX_LIFT = 14;
 /** How fast the ground must be lifting a kart as it leaves it to count as a jump. */
 const JUMP_SPEED = 3;
-const JUMP_BOOST = 0.7;
+/** A landed jump's boost: a base, and more per point its tricks scored. */
+const TRICK_BOOST = {base: 0.45, perPoint: 0.35, most: 2.4};
 /** Seconds of drifting to reach each mini-turbo tier, and each tier's boost. */
 export const DRIFT_TIERS = [0.7, 1.45, 2.3];
 const DRIFT_BOOSTS = [0.55, 0.95, 1.5];
 export const SPARK_COLORS = ['#ffd84a', '#ff8a2a', '#ff3f8e'];
 /** After a hop lands, how long a steer can still start a drift. */
 const DRIFT_WINDOW = 0.25;
+/**
+ * Drift boosts fired within this many seconds of the last one ending link
+ * into a chain; each link lengthens the boost and earns more hype.
+ */
+const CHAIN_GAP = 0.8;
+const CHAIN_BONUS = 0.12;
+const CHAIN_MOST = 4;
+/** Hype earned by each drift-boost tier, and by each point of tricks. */
+const DRIFT_HYPE = [0.04, 0.07, 0.1];
+const TRICK_HYPE = 0.12;
+/** Hype earned per second grinding a rail. */
+const GRIND_HYPE = 0.12;
+/** Hype a held boost burns per second. */
+const BURN = 0.3;
+/** A small boost for landing a jump square, tricks or not. */
+const CLEAN_LANDING = 0.35;
+/** Height above the ground, in meters, from which a falling kart starts to level itself. */
+const LEVEL_HEIGHT = 1.6;
+/** Seconds of boost a full hype meter gives, and the most it can stretch to. */
+export const HYPE_TIME = 6;
+const HYPE_MOST = 9;
+/** The height the kart turns about in a flip or roll. */
+const RIG_HEIGHT = 0.55;
 
 /** Top speed on each surface, as a fraction of the road's. */
 const SURFACE_SPEED = {
@@ -38,8 +70,9 @@ const DUST = {
 };
 
 /**
- * What a driver wants this frame, from the keyboard, touch or the AI.
- * @typedef {{throttle: number, steer: number, drift: boolean}}
+ * What a driver wants this frame, from the keyboard, touch or the AI. Drift
+ * is also the trick button in the air; boost burns the hype meter.
+ * @typedef {{throttle: number, steer: number, drift: boolean, boost: (boolean|undefined)}}
  */
 export let Controls;
 
@@ -72,8 +105,34 @@ export class Kart {
     this.y = 0;
     this.vy = 0;
     this.grounded = false;
-    /** Whether the kart is in the air off a jump, and earns a boost when it lands. */
+    /** Whether the kart is in the air off a jump, where it can do tricks. */
     this.launched = false;
+    this.air = new Air();
+    /** @type {!Array<string>} The names of the tricks on the last landing, and what they scored. */
+    this.landed = [];
+    this.landedPoints = 0;
+    /**
+     * The hype meter, 0 to 1, filled by tricks, drift boosts and grinds. A
+     * held boost burns it; full, it goes into hype mode: a long, faster boost that
+     * unlocks the signature tricks.
+     */
+    this.hype = 0;
+    /** Seconds of hype mode left once the meter fills. */
+    this.hypeTime = 0;
+    /** How many drift boosts in a row have linked. */
+    this.chain = 0;
+    this.chainTimer = 0;
+    /** A short pose the rider strikes, such as a fist pump, and its seconds left. */
+    this.gestureName = '';
+    this.gestureTime = 0;
+    /** Whether the rider is celebrating a finish. */
+    this.cheering = false;
+    /** Seconds grinding the rail under the kart, 0 off one. */
+    this.grindTime = 0;
+    /** Whether a rail was ground this step; the course sets it. */
+    this.onRail = false;
+    /** @type {?number} The top of the rail under the kart, which it rides on instead of the ground; the course sets it. */
+    this.railFloor = null;
     /** Ground height under the kart last step, or NaN before the first. */
     this.lastGround = NaN;
     this.pitch = 0;
@@ -101,12 +160,17 @@ export class Kart {
     /**
      * What happened this step, for sound, camera and HUD: hop, land, drift,
      * tier, turbo1 to turbo3 (a drift boost of that tier), boost, bonk, spin,
-     * trick (landing a jump).
+     * trickstart, trick (a clean landing with tricks; see landed), bail
+     * (landing mid-trick), hype (the meter filling), grind (onto a rail),
+     * smash (through a barricade) and shoved (hype stolen by a rival).
      */
     this.events = [];
     /** @type {?Object} Particles to emit into, if any. */
     this.particles = null;
-    this.mesh = buildKartMesh(character);
+    this.rider = new Rider(character);
+    this.mesh = buildKartMesh(character, this.rider.root);
+    this.rig = this.mesh.getObjectByName('rig');
+    this.mount = this.mesh.getObjectByName('mount');
     this.flames = this.mesh.getObjectByName('flames');
     this.shadow = this.mesh.getObjectByName('shadow');
     this.body = this.mesh.getObjectByName('body');
@@ -138,6 +202,11 @@ export class Kart {
     return this.drifting ? DRIFT_TIERS.filter((t) => this.driftTime >= t).length : 0;
   }
 
+  /** @return {boolean} Whether a full hype meter's boost is running. */
+  get hyped() {
+    return this.hypeTime > 0;
+  }
+
   /** @return {number} Top speed on asphalt, for gauges. */
   static get topSpeed() {
     return MAX_SPEED;
@@ -152,7 +221,9 @@ export class Kart {
   reset(x, z, heading) {
     Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0, driftWindow: 0,
       boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, launched: false, lastGround: NaN,
-      driftAngle: 0});
+      driftAngle: 0, hype: 0, hypeTime: 0, chain: 0, chainTimer: 0, gestureTime: 0, cheering: false, grindTime: 0,
+      onRail: false, railFloor: null});
+    this.air.reset();
   }
 
   /** Starts a boost lasting at least the given time. */
@@ -166,14 +237,61 @@ export class Kart {
     this.stallTime = seconds;
   }
 
-  /** Spins the kart out, as when hit by an item or a rider. */
-  spinOut() {
+  /**
+   * Spins the kart out, as when hit by an item or a rider, or bailing a
+   * trick. It costs some hype and breaks any drift chain.
+   * @param {string=} event The event to report: spin or bail.
+   */
+  spinOut(event = 'spin') {
     if (this.spinTime > 0) return;
     this.spinTime = 1.1;
     this.drifting = 0;
     this.boostTime = 0;
-    this.events.push('spin');
+    this.chain = 0;
+    this.chainTimer = 0;
+    this.air.reset();
+    if (!this.hyped) this.hype = Math.max(0, this.hype - 0.25);
+    this.events.push(event);
     this.puffs(10, '#d9d4cc', 1.2);
+  }
+
+  /**
+   * Has the rider strike a short pose.
+   * @param {string} name A key of POSES in rider.js, such as pump or release.
+   * @param {number} seconds
+   */
+  gesture(name, seconds) {
+    this.gestureName = name;
+    this.gestureTime = seconds;
+  }
+
+  /**
+   * Fills the hype meter; full, it starts a long boost. In hype mode, more
+   * hype stretches the boost instead.
+   * @param {number} amount Fraction of the meter.
+   */
+  addHype(amount) {
+    if (this.hyped) {
+      this.hypeTime = Math.min(HYPE_MOST, this.hypeTime + amount * 4);
+      return;
+    }
+    this.hype = Math.min(1, this.hype + amount);
+    if (this.hype < 1) return;
+    this.hypeTime = HYPE_TIME;
+    this.boost(HYPE_TIME);
+    this.events.push('hype');
+    this.gesture('stand', 1.1);
+  }
+
+  /**
+   * Grinds the rail under the kart for a step, filling the hype meter.
+   * @param {number} dt
+   */
+  grind(dt) {
+    if (!this.grindTime) this.events.push('grind');
+    this.grindTime += dt;
+    this.onRail = true;
+    this.addHype(GRIND_HYPE * dt);
   }
 
   /**
@@ -189,6 +307,12 @@ export class Kart {
     this.stallTime = Math.max(0, this.stallTime - dt);
     const throttle = spinning || this.stallTime > 0 ? 0 : input.throttle;
     const steerIn = spinning ? 0 : input.steer;
+    if (!this.onRail) this.grindTime = 0;
+    this.onRail = false;
+    if (input.boost && !spinning && !this.hyped && this.hype > 0) {
+      this.hype = Math.max(0, this.hype - BURN * dt);
+      this.boost(0.1);
+    }
     this.steer += (steerIn - this.steer) * Math.min(1, dt * 12);
 
     let f = this.forwardSpeed;
@@ -198,11 +322,13 @@ export class Kart {
     const grounded = this.grounded;
 
     const surface = SURFACE_SPEED[this.surface];
+    // Wheels in the air can't drive or brake, which leaves down free to pick a trick.
+    const powered = grounded || !this.launched;
     if (this.boosting) {
       // A boost shrugs off most of the grass and dirt.
-      const top = BOOST_SPEED * Math.max(surface, 0.9) * this.power;
+      const top = (this.hyped ? HYPE_SPEED : BOOST_SPEED) * Math.max(surface, 0.9) * this.power;
       f = Math.min(Math.max(f, 0) + BOOST_ACCEL * dt, top);
-    } else {
+    } else if (powered) {
       const top = MAX_SPEED * surface * this.power;
       if (throttle > 0 && f < top) {
         // Strong off the line, tapering toward top speed.
@@ -229,7 +355,9 @@ export class Kart {
     } else {
       const speedFactor = Math.min(1, Math.abs(f) / 5) * (1 - 0.3 * Math.min(1, Math.abs(f) / MAX_SPEED));
       // A little steering in the air, so hops can line up a drift.
-      yawRate = this.steer * TURN_RATE * speedFactor * Math.sign(f || 1) * (grounded ? 1 : 0.6);
+      // Off a jump, the stick turns tricks instead of the kart.
+      const air = this.launched ? 0 : 0.6;
+      yawRate = this.steer * TURN_RATE * speedFactor * Math.sign(f || 1) * (grounded ? 1 : air);
     }
     if (spinning) {
       this.spinTime -= dt;
@@ -254,6 +382,13 @@ export class Kart {
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.boostTime = Math.max(0, this.boostTime - dt);
+    this.chainTimer = Math.max(0, this.chainTimer - dt);
+    this.gestureTime = Math.max(0, this.gestureTime - dt);
+    if (this.hyped) {
+      this.hypeTime -= dt;
+      if (this.hyped) this.boostTime = Math.max(this.boostTime, Math.min(this.hypeTime, 0.25));
+      else this.hype = 0;
+    }
 
     let impact = 0;
     const hit = world.collide(this, RADIUS);
@@ -267,6 +402,8 @@ export class Kart {
         impact = -into;
         if (impact > 6) {
           this.drifting = 0;
+          this.chain = 0;
+          this.chainTimer = 0;
           this.events.push('bonk');
           this.puffs(4, '#cfc8bc', 0.8);
         }
@@ -281,13 +418,22 @@ export class Kart {
   }
 
   /**
-   * Hops, drifts and mini-turbos. Pressing drift hops; landing with a steer
-   * held locks a drift that way; holding it climbs through the spark tiers;
-   * letting go fires the reached tier's boost.
+   * Hops, drifts, mini-turbos and tricks. Pressing drift hops; landing with
+   * a steer held locks a drift that way; holding it climbs through the spark
+   * tiers; letting go fires the reached tier's boost. In the air off a jump,
+   * pressing it strikes a grab picked by the direction held, and the
+   * direction held turns the kart through spins, flips and rolls.
    */
   updateDrift(dt, input, steerIn, f, spinning) {
     const pressed = input.drift && !this.driftHeld;
     this.driftHeld = input.drift;
+    const down = input.throttle < 0;
+    if (this.launched && !this.grounded && !spinning) {
+      if (pressed && this.air.start(chooseGrab(steerIn, down, this.hyped))) this.events.push('trickstart');
+      const height = this.y - this.lastGround;
+      const pull = this.vy < 0 ? Math.max(0, Math.min(1, 1 - height / LEVEL_HEIGHT)) : 0;
+      this.air.update(dt, input.drift, steerIn, down, pull);
+    }
     if (pressed && this.grounded && !spinning && f > 5) {
       this.vy = HOP_SPEED;
       this.grounded = false;
@@ -306,16 +452,48 @@ export class Kart {
     if (!input.drift || f < 6 || spinning) {
       const tier = this.driftTier;
       this.drifting = 0;
-      if (tier && !spinning && input.drift === false) {
-        this.events.push(`turbo${tier}`);
-        this.boost(DRIFT_BOOSTS[tier - 1]);
-      }
+      if (tier && !spinning && input.drift === false) this.turbo(tier);
       return;
     }
     const before = this.driftTier;
-    // Steering into the drift charges it faster than easing out of it.
-    this.driftTime += dt * (0.6 + 0.8 * Math.max(0, this.steer * this.drifting));
+    // A tight line charges fastest, easing wide charges slowly, and off the
+    // track the tires find little to bite on.
+    const line = this.steer * this.drifting;
+    const bite = this.surface === Surface.ROAD || this.surface === Surface.STEPS ? 1 : 0.4;
+    this.driftTime += dt * (0.5 + Math.max(0, line) - 0.2 * Math.max(0, -line)) * bite;
     if (this.driftTier > before) this.events.push('tier');
+  }
+
+  /** Fires a drift's mini-turbo, linking it into a chain if the last one just ended. */
+  turbo(tier) {
+    this.chain = this.chainTimer > 0 ? this.chain + 1 : 1;
+    const links = Math.min(this.chain, CHAIN_MOST) - 1;
+    const length = DRIFT_BOOSTS[tier - 1] * (1 + CHAIN_BONUS * links);
+    this.events.push(`turbo${tier}`);
+    this.boost(length);
+    this.chainTimer = this.boostTime + CHAIN_GAP;
+    if (tier > 1) this.gesture('pump', 0.45);
+    this.addHype(DRIFT_HYPE[tier - 1] * (1 + 0.5 * links));
+  }
+
+  /** Ends a jump: a clean landing pays out its tricks, a landing mid-trick bails. */
+  land() {
+    const {bailed, names, points} = this.air.land();
+    if (bailed) {
+      this.landed = names;
+      this.spinOut('bail');
+      return;
+    }
+    if (this.spinTime > 0) return;
+    if (!names.length) {
+      this.boost(CLEAN_LANDING);
+      return;
+    }
+    this.landed = names;
+    this.landedPoints = points;
+    this.events.push('trick');
+    this.boost(Math.min(TRICK_BOOST.most, TRICK_BOOST.base + TRICK_BOOST.perPoint * points));
+    this.addHype(points * TRICK_HYPE);
   }
 
   /** Spawns sparks, flames and dust for what the kart is doing. */
@@ -367,10 +545,12 @@ export class Kart {
    * the air until gravity brings it back.
    */
   settle(dt, world) {
-    const ground = world.heightAt(this.x, this.z);
-    const followSpeed = Number.isNaN(this.lastGround) ? 0 : (ground - this.lastGround) / dt;
+    const ground = Math.max(world.heightAt(this.x, this.z), this.railFloor ?? -Infinity);
+    this.railFloor = null;
+    // Capped, so a sudden step in the ground can't fling the kart skyward.
+    const followSpeed = Number.isNaN(this.lastGround) ? 0 : Math.min(MAX_LIFT, (ground - this.lastGround) / dt);
     this.lastGround = ground;
-    this.vy -= GRAVITY * dt;
+    this.vy -= (this.launched ? AIR_GRAVITY : GRAVITY) * dt;
     this.y += this.vy * dt;
     // Small dips are followed rather than flown over.
     const stick = this.grounded && this.y - ground < 0.06;
@@ -382,10 +562,7 @@ export class Kart {
         }
         if (this.hopping) this.driftWindow = DRIFT_WINDOW;
         this.hopping = false;
-        if (this.launched && this.spinTime <= 0) {
-          this.events.push('trick');
-          this.boost(JUMP_BOOST);
-        }
+        if (this.launched) this.land();
         this.launched = false;
       }
       this.y = ground;
@@ -453,10 +630,49 @@ export class Kart {
     const spin = this.forwardSpeed / 0.33;
     for (const w of this.wheels) w.rotation.y -= spin * dt;
     for (const p of this.steerPivots) p.rotation.y = this.steer * 0.35;
+    this.syncTrick(time, dt);
     this.flames.visible = this.boosting;
     if (this.boosting) {
       for (const f of this.flames.children) f.scale.set(1.2 + Math.random() * 0.8, 0.6 + Math.random() * 0.4, 1);
     }
+  }
+
+  /**
+   * Turns the kart through its spins, flips and rolls, and moves the rider
+   * into the pose for whatever the kart is doing.
+   */
+  syncTrick(time, dt) {
+    const {yaw, pitch, roll, kick} = this.air.angle;
+    const turn = Math.PI * 2;
+    this.rig.rotation.set((roll + kick) * turn, yaw * turn, -pitch * turn);
+    // In a kickflip the rider hangs still above the kart turning under him.
+    this.mount.rotation.x = -kick * turn;
+    this.rider.update(this.riderPose(time), dt, this.air.busy ? 16 : 10);
+  }
+
+  /** @return {!Object} The pose the rider is heading for, a Pose from rider.js. */
+  riderPose(time) {
+    const {grab, angle} = this.air;
+    if (grab) return grab.back < 0 ? POSES[grab.key] : POSES.seat;
+    if (angle.pitch) return POSES.ball;
+    if (angle.roll) return angle.roll > 0 ? mirror(POSES.reach) : POSES.reach;
+    if (angle.yaw) return POSES.plane;
+    if (this.grindTime > 0) return nudge(POSES.balance, {lean: Math.sin(time * 5) * 0.12, roll: Math.sin(time * 5) * 0.06});
+    if (this.spinTime > 0) {
+      // Dazed: head lolling, paws flailing.
+      return nudge(POSES.seat, {tilt: Math.sin(time * 9) * 0.35, look: Math.cos(time * 7) * 0.5,
+        la: 0.9 + Math.sin(time * 13) * 0.8, ra: 0.9 + Math.cos(time * 11) * 0.8, lao: 0.5, rao: 0.5});
+    }
+    if (this.gestureTime > 0) return POSES[this.gestureName];
+    if (this.cheering) {
+      const wave = Math.sin(time * 9) * 0.35;
+      return nudge(POSES.stand, {la: wave, ra: -wave});
+    }
+    const pace = Math.min(1, this.speed / 10);
+    return nudge(this.boosting ? POSES.tuck : POSES.seat, {
+      lean: -(this.steer * 0.12 + this.drifting * 0.22) * pace,
+      look: (this.steer * 0.3 + this.drifting * 0.35) * pace,
+    });
   }
 }
 
@@ -464,24 +680,29 @@ export class Kart {
 let glow = null;
 
 /**
- * Builds a kart with its driver, facing +x.
+ * Builds a kart with its driver, facing +x. Everything but the shadow hangs
+ * off a group named rig, which turns about the kart's middle for tricks.
  * @param {!Character} c
+ * @param {!THREE.Object3D} driver The rider's rig, to seat in the kart.
  * @return {!THREE.Group}
  */
-function buildKartMesh(c) {
+function buildKartMesh(c, driver) {
   glow ||= glowTexture();
   const paint = new THREE.MeshPhongMaterial({color: c.kart, shininess: 90, specular: '#666'});
   const chrome = new THREE.MeshPhongMaterial({color: '#c9ced6', shininess: 120, specular: '#fff'});
   const rubber = new THREE.MeshLambertMaterial({color: '#232326'});
   const black = new THREE.MeshPhongMaterial({color: '#18181b', shininess: 40});
-  const fur = new THREE.MeshLambertMaterial({color: c.fur});
-  const muzzle = new THREE.MeshLambertMaterial({color: c.muzzle});
-  const jersey = new THREE.MeshLambertMaterial({color: new THREE.Color(c.kart).multiplyScalar(0.75)});
-  const eyeWhite = new THREE.MeshPhongMaterial({color: '#ffffff', shininess: 60});
   const group = new THREE.Group();
+  const rig = new THREE.Group();
+  rig.name = 'rig';
+  rig.position.y = RIG_HEIGHT;
+  group.add(rig);
+  const frame = new THREE.Group();
+  frame.position.y = -RIG_HEIGHT;
+  rig.add(frame);
   const body = new THREE.Group();
   body.name = 'body';
-  group.add(body);
+  frame.add(body);
 
   const add = (parent, geometry, material, x, y, z) => {
     const m = new THREE.Mesh(geometry, material);
@@ -513,27 +734,16 @@ function buildKartMesh(c) {
   add(body, new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6), black, 0.42, 0.75, 0).rotation.z = 0.9;
   add(body, new THREE.TorusGeometry(0.17, 0.035, 6, 16), black, 0.52, 0.92, 0).rotation.y = Math.PI / 2 - 0.4;
 
-  // The driver.
-  add(body, new THREE.CapsuleGeometry(0.27, 0.3, 4, 12), jersey, -0.42, 0.92, 0);
-  for (const z of [0.25, -0.25]) {
-    const arm = add(body, new THREE.CapsuleGeometry(0.08, 0.5, 4, 8), jersey, 0.05, 0.98, z * 0.85);
-    arm.rotation.z = Math.PI / 2 - 0.35;
-    add(body, new THREE.SphereGeometry(0.09, 10, 8), fur, 0.42, 0.93, z * 0.6);
-  }
-  const head = new THREE.Group();
-  head.position.set(-0.4, 1.5, 0);
-  body.add(head);
-  add(head, new THREE.SphereGeometry(0.42, 22, 16), fur, 0, 0, 0);
-  add(head, new THREE.SphereGeometry(0.19, 16, 12), muzzle, 0.33, -0.1, 0).scale.set(1.1, 0.8, 1);
-  add(head, new THREE.SphereGeometry(0.065, 10, 8), black, 0.52, -0.03, 0);
-  for (const z of [0.15, -0.15]) {
-    add(head, new THREE.SphereGeometry(0.085, 12, 10), eyeWhite, 0.32, 0.12, z);
-    add(head, new THREE.SphereGeometry(0.045, 8, 6), black, 0.39, 0.13, z);
-  }
-  for (const z of [0.27, -0.27]) {
-    add(head, new THREE.SphereGeometry(0.15, 14, 10), fur, -0.05, 0.36, z);
-    add(head, new THREE.SphereGeometry(0.08, 10, 8), muzzle, 0.03, 0.37, z);
-  }
+  // The rider hangs off a mount at the height the kart turns about, so it can
+  // be turned back against the kart.
+  const mount = new THREE.Group();
+  mount.name = 'mount';
+  mount.position.y = RIG_HEIGHT;
+  body.add(mount);
+  const seat = new THREE.Group();
+  seat.position.y = -RIG_HEIGHT;
+  mount.add(seat);
+  seat.add(driver);
 
   for (const [x, z, front] of [[0.78, 0.72, true], [0.78, -0.72, true], [-0.72, 0.78, false], [-0.72, -0.78, false]]) {
     const r = front ? 0.3 : 0.36;
@@ -541,7 +751,7 @@ function buildKartMesh(c) {
     const pivot = new THREE.Group();
     pivot.position.set(x, r, z);
     pivot.name = front ? 'steer' : '';
-    group.add(pivot);
+    frame.add(pivot);
     const wheel = new THREE.Group();
     wheel.rotation.x = Math.PI / 2;
     wheel.name = 'wheel';
@@ -566,6 +776,6 @@ function buildKartMesh(c) {
     f.position.set(-1.6, 0.36, z * 1.9);
     flames.add(f);
   }
-  group.add(flames);
+  frame.add(flames);
   return group;
 }

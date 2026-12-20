@@ -10,8 +10,8 @@ import {isMuted, play, setEngine, setScreech, startAudio, toggleMute} from './au
 import {Course} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
-import {CHARACTERS, DRIFT_TIERS, Kart, SPARK_COLORS} from './kart.js';
-import {duckMusic, playMusic, setMusicTempo} from './music.js';
+import {CHARACTERS, DRIFT_TIERS, Kart, HYPE_TIME, SPARK_COLORS} from './kart.js';
+import {duckMusic, playMusic, setMusicHype, setMusicTempo} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {advanceProgress, buildTrack, formatTime, halfWidths, nearTrack, ordinal, shortcutsOf, standings} from './race.js';
@@ -99,14 +99,23 @@ const state = {
   laps: [],
   wrongWay: 0,
   lastPlace: 0,
+  /** @type {!Map<!Object, number>} When each racer was last robbed of hype. */
+  robbed: new Map(),
+  /** @type {?{names: string, points: string, kind: string, time: number}} A landing or bail being called out. */
+  trickCallout: null,
   /** The standings last frame, to spot overtakes. */
   lastOrder: [],
   /** The race minimap's fit: scale and offset from map meters to canvas pixels. */
   mapFit: null,
 };
 
-/** Chevrons on the drift-charge rail. */
+/** Chevrons on the drift-charge strip, and cells up the hype meter. */
 const CHEVRONS = 9;
+const HYPE_CELLS = 16;
+/** Seconds a landed or bailed jump stays called out. */
+const TRICK_CALLOUT = 1.3;
+/** Trick points as shown: a trick worth 1 shows as 100. */
+const POINTS = 100;
 /** Ghosting strength at full speed, and extra while boosting. */
 const GHOST_SPEED = 0.45;
 const GHOST_BOOST = 0.15;
@@ -131,12 +140,12 @@ async function load() {
     fetch('src/route.json').then((r) => r.json()),
   ]);
   // The start banner is lettered in the HUD face, so it must be loaded first.
-  await document.fonts.load('italic 800 72px "Barlow Condensed"').catch(() => {});
+  await document.fonts.load('italic 72px "Russo One"').catch(() => {});
   state.route = buildTrack(route.points, route.step);
   state.route.clearance = route.clearance;
   state.route.shortcuts = shortcutsOf(state.route, route.shortcuts || []);
   // Nothing stands on the track or between it and its barriers.
-  const keepClear = nearTrack(state.route, halfWidths(route.clearance), 2.4);
+  const keepClear = nearTrack(state.route, halfWidths(state.route), 2.4);
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear);
   state.world = world;
   scene.add(world.group);
@@ -204,11 +213,13 @@ function drawPreviews() {
   g.drawImage(ground, (-600 - minX) * s, (-460 - minZ) * s, 1100 * s, 635 * s, 0, 0, c.width, c.height);
 }
 
-/** Builds the race-progress markers and the drift-charge chevrons. */
+/** Builds the race-progress markers, the drift-charge chevrons and the hype meter. */
 function buildMeters() {
   $('progress').innerHTML = state.racers.map((r) =>
     `<i class="${r.isPlayer ? 'you' : ''}" style="--c:${r.kart.character.kart}"></i>`).join('');
   $('charge').innerHTML = '<i></i>'.repeat(CHEVRONS);
+  $('hype').querySelector('.cells').innerHTML = '<i></i>'.repeat(HYPE_CELLS);
+  $('hype').querySelector('.word').innerHTML = [...'HYPE'].map((c) => `<i>${c}</i>`).join('');
 }
 
 /** Puts the player in front of Brookings for free driving. */
@@ -243,8 +254,7 @@ function startFree() {
   state.player.item = null;
   placeAtSpawn();
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
-  playMusic('race');
-  setMusicTempo(1);
+  playMusic('free');
   track('start/free');
 }
 
@@ -275,7 +285,8 @@ function startRace() {
   state.lastLap = 0;
   state.lastCount = null;
   Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0, lastOrder: [],
-    cameraYaw: state.player.kart.heading});
+    cameraYaw: state.player.kart.heading, robbed: new Map()});
+  for (const r of state.racers) if (r.driver) r.driver.grudge = null;
   post.resetHistory();
   $('lights').className = 'lights on';
   for (const light of $('lights').children) light.className = '';
@@ -362,7 +373,9 @@ function step(controls) {
     if (r.isPlayer) playerEvents(events);
   }
   for (let i = 0; i < active.length; i++) {
-    for (let j = i + 1; j < active.length; j++) active[i].kart.collideWith(active[j].kart);
+    for (let j = i + 1; j < active.length; j++) {
+      if (active[i].kart.collideWith(active[j].kart) && racing) shove(active[i], active[j]);
+    }
   }
   if (racing) {
     for (const r of state.racers) {
@@ -397,8 +410,45 @@ function step(controls) {
   });
 }
 
-/** Reacts to what the player's kart did this step: sounds and camera shake. */
+/** Hype a boosting kart takes from a rival it bumps, and how often one rival can be robbed. */
+const STEAL = 0.15;
+const STEAL_COOLDOWN = 1.5;
+/** Seconds a CPU robbed by the player stays out for payback. */
+const GRUDGE = 25;
+
+/**
+ * Lets a boosting kart that bumps a rival take some of its hype. A CPU the
+ * player robs holds a grudge.
+ * @param {!Racer} a
+ * @param {!Racer} b
+ */
+function shove(a, b) {
+  const [hitter, victim] = a.kart.boosting && !b.kart.boosting ? [a, b] :
+    b.kart.boosting && !a.kart.boosting ? [b, a] : [null, null];
+  if (!hitter || victim.kart.hype <= 0 || state.time - (state.robbed.get(victim) ?? -Infinity) < STEAL_COOLDOWN) return;
+  state.robbed.set(victim, state.time);
+  const taken = Math.min(STEAL, victim.kart.hype);
+  victim.kart.hype -= taken;
+  hitter.kart.addHype(taken);
+  if (victim.isPlayer) {
+    play('bump');
+    ticker(`${hitter.kart.character.short} stole your hype`, true);
+  } else if (hitter.isPlayer) {
+    play('pickup');
+    ticker(`Hype stolen from ${victim.kart.character.short}`);
+    if (victim.driver) {
+      if (!victim.driver.grudge) ticker(`${victim.kart.character.short} wants payback`, true);
+      victim.driver.grudge = {target: hitter, time: GRUDGE};
+    }
+  }
+}
+
+/** The color tricks are called out in. */
+const TRICK_COLOR = '#7ef0ff';
+
+/** Reacts to what the player's kart did this step: sounds, callouts and camera shake. */
 function playerEvents(events) {
+  const k = state.player.kart;
   for (const e of events) {
     if (e === 'bonk') {
       play('bump');
@@ -411,11 +461,32 @@ function playerEvents(events) {
     } else if (e === 'boost') {
       play(e);
       sparkle(state.player.kart);
+    } else if (e === 'trickstart') {
+      play('trick');
     } else if (e === 'trick') {
-      pill('Jump boost');
+      play('landed');
+      state.trickCallout = {names: k.landed.join(' + '), points: formatPoints(k.landedPoints), kind: 'landed',
+        time: TRICK_CALLOUT};
+    } else if (e === 'bail') {
+      play('bail');
+      state.shake = Math.max(state.shake, 0.5);
+      state.trickCallout = {names: k.landed.join(' + '), points: 'Bailed', kind: 'bailed', time: TRICK_CALLOUT};
+    } else if (e === 'grind') {
+      play('grind');
+      pill('Rail grind', TRICK_COLOR);
+    } else if (e === 'smash') {
+      play('smash');
+      state.shake = Math.max(state.shake, 0.6);
+      pill('Smashed through');
+    } else if (e === 'hype') {
+      play('hype');
+      state.shake = Math.max(state.shake, 0.7);
+      flash('Hype!', 1.2);
+      sparkle(k);
     } else if (e.startsWith('turbo')) {
       const tier = Number(e.slice(5));
-      pill(['Drift boost', 'Big drift boost', 'Max drift boost'][tier - 1], SPARK_COLORS[tier - 1]);
+      const name = ['Drift boost', 'Big drift boost', 'Max drift boost'][tier - 1];
+      pill(k.chain > 1 ? `${name}  ×${k.chain}` : name, SPARK_COLORS[tier - 1]);
     } else if (e === 'spin') {
       state.shake = Math.max(state.shake, 0.4);
     }
@@ -453,9 +524,12 @@ function ticker(text, bad = false) {
   restart(el, text);
 }
 
-/** Sets an element's text and replays its show animation. */
+/**
+ * Sets an element's text and replays its show animation. The text goes in
+ * a span of its own, which is what takes a gradient fill.
+ */
 function restart(el, text) {
-  el.textContent = text;
+  el.replaceChildren(Object.assign(document.createElement('span'), {textContent: text}));
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
@@ -504,11 +578,12 @@ function select(button) {
 /** Records a racer crossing the finish line for the last time. */
 function finish(r) {
   r.finishTime = state.raceTime;
+  r.kart.cheering = true;
   if (!r.isPlayer) return;
   play('finish');
-  playMusic(null);
-  setTimeout(() => state.mode === 'results' && playMusic('menu'), 2800);
   const place = standings(state.racers, state.route).indexOf(r) + 1;
+  // A podium finish gets the winning tune; either way the results theme follows.
+  playMusic(place <= 3 ? 'won' : 'lost');
   flash(place === 1 ? 'You win!' : 'Finish', 3);
   ticker(`${ordinal(place)} place in ${formatTime(r.finishTime)}`);
   const best = Number(localStorage.getItem(BEST_KEY));
@@ -520,6 +595,7 @@ function finish(r) {
 /** Uses a racer's item. */
 function useItem(r) {
   const item = state.items.use(r);
+  if (item && item !== 'espresso') r.kart.gesture('release', 0.35);
   // An espresso's boost sounds through the kart's own boost event.
   if (item && item !== 'espresso' && r.isPlayer) play('throw');
   if (item && r.isPlayer) ticker({espresso: 'Espresso', tray: 'Tray thrown', spill: 'Soda spilled'}[item]);
@@ -538,7 +614,9 @@ function showResults() {
 function renderResults() {
   const rows = standings(state.racers, state.route).map((r, i) => {
     const time = r.finishTime != null ? `<span class="led">${ledTime(r.finishTime)}</span>` : '<span>Racing</span>';
-    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}</span>${time}</li>`;
+    // A CPU out for payback is marked as a rival.
+    const rival = r.driver?.grudge ? ' <em class="rival">Rival</em>' : '';
+    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}${rival}</span>${time}</li>`;
   });
   $('results-list').innerHTML = rows.join('');
   const best = Number(localStorage.getItem(BEST_KEY));
@@ -560,11 +638,7 @@ function ledTime(t) {
  * @param {number=} seconds
  */
 function flash(text, seconds = 1.4) {
-  const el = $('message');
-  el.textContent = text;
-  el.classList.remove('show');
-  void el.offsetWidth;
-  el.classList.add('show');
+  restart($('message'), text);
   state.messageTimer = seconds;
 }
 
@@ -582,7 +656,9 @@ function placeCamera(blend, dt = 0) {
   const lag = k.drifting ? 9 : 8;
   state.cameraYaw += blend === 1 ? turn : turn * Math.min(1, dt * lag);
   const yaw = state.cameraYaw;
-  let back = 7.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0);
+  // Pull back and up in the air, so a trick shows whole.
+  const air = k.launched ? 1 : 0;
+  let back = 7.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0) + air * 2;
   // Pull in short of any wall behind the kart, so the camera never ends up
   // inside a building.
   for (let d = 1; d <= back; d += 0.5) {
@@ -597,7 +673,7 @@ function placeCamera(blend, dt = 0) {
   const floor = state.world.heightAt(cx, cz) + 1.2;
   camera.position.x += (cx - camera.position.x) * blend;
   camera.position.z += (cz - camera.position.z) * blend;
-  camera.position.y += (Math.max(k.y + 3.9, floor) - camera.position.y) * blend;
+  camera.position.y += (Math.max(k.y + 3.9 + air, floor) - camera.position.y) * blend;
   state.shake = Math.max(0, state.shake - dt * 2.2);
   const jolt = state.shake * state.shake;
   // Look ahead along the camera's own heading, so a drifting kart stays
@@ -642,6 +718,55 @@ function drawCharge() {
     c.classList.toggle('on', i < lit);
     c.style.setProperty('--c', color);
   });
+}
+
+/**
+ * Lights cells up the hype meter and the letters above it a quarter at a
+ * time, and drains them while hype mode runs.
+ */
+function drawHype() {
+  const k = state.player.kart;
+  const el = $('hype');
+  const fill = k.hyped ? Math.min(1, k.hypeTime / HYPE_TIME) : k.hype;
+  const lit = Math.round(fill * HYPE_CELLS);
+  [...el.querySelector('.cells').children].forEach((c, i) => c.classList.toggle('on', i < lit));
+  [...el.querySelector('.word').children].forEach((c, i) => c.classList.toggle('on', k.hyped || fill >= (i + 1) / 4));
+  el.classList.toggle('full', k.hyped);
+}
+
+/** @return {string} Trick points as shown, rounded to tens with thousands separators. */
+function formatPoints(points) {
+  return (Math.round(points * POINTS / 10) * 10).toLocaleString('en-US');
+}
+
+/**
+ * The trick string: the tricks on the jump under way with their points and
+ * multiplier, then, for a moment after the landing, the total in green or
+ * the bail in red.
+ */
+function drawTricks(dt) {
+  const air = state.player.kart.air;
+  let names = '';
+  let points = '';
+  let kind = '';
+  const callout = state.trickCallout;
+  if (callout && callout.time > 0) {
+    callout.time -= dt;
+    ({names, points, kind} = callout);
+  } else if (air.busy || air.grabs.length) {
+    names = air.names().join(' + ');
+    const {base, multiplier} = air.tally();
+    if (base > 0) points = `${formatPoints(base)} × ${Number(multiplier.toFixed(2))}`;
+  }
+  const el = $('tricks');
+  if ($('trick-names').textContent !== names) $('trick-names').textContent = names;
+  if ($('trick-points').textContent !== points) $('trick-points').textContent = points;
+  if (el.dataset.kind !== kind) {
+    el.dataset.kind = kind;
+    el.classList.remove('pop');
+    void el.offsetWidth;
+    if (kind) el.classList.add('pop');
+  }
 }
 
 /** Moves each racer's marker up the progress rail. */
@@ -763,6 +888,8 @@ function updateHud(dt) {
   const k = r.kart;
   drawReadout();
   drawCharge();
+  drawHype();
+  drawTricks(dt);
   state.placeTimer -= dt;
   if (state.placeTimer <= 0) {
     state.placeTimer = 0.3;
@@ -777,7 +904,7 @@ function updateHud(dt) {
     if (state.mode === 'race' && lap > state.lastLap) {
       if (lap === LAPS && state.lastLap) {
         flash('Final lap', 1.8);
-        setMusicTempo(1.12);
+        setMusicTempo(1.06);
       }
       state.lastLap = lap;
     }
@@ -913,6 +1040,7 @@ function frame(now) {
   const running = ['free', 'race', 'countdown', 'results'].includes(state.mode);
   setEngine(k.speed, readControls().throttle, running);
   setScreech(running && k.drifting !== 0 && k.grounded, k.driftTier);
+  setMusicHype(running && k.hyped);
   particles.setView(camera, renderer.domElement.height);
   state.world.update(now / 1000);
   sky.position.copy(camera.position);

@@ -94,17 +94,37 @@ export function shortcutsOf(track, pairs) {
 const MAX_HALF = 5;
 const MIN_HALF = 2.6;
 const PASSAGE_HALF = 3;
+/**
+ * Extra half-width in sweeping corners, per radian the route turns across
+ * them, and at most: room to swing wide into a drift. Hairpins, turning
+ * more than HAIRPIN radians, stay as they are, since a wider hairpin only
+ * leaves more inside barrier to clip.
+ */
+const CORNER_WIDENING = 2;
+const MOST_WIDENING = 1.5;
+const HAIRPIN = 1.1;
+/** Samples either side of a point that its turn is measured across. */
+const CORNER_SPAN = 8;
 
 /**
  * Half the track's width at each sample: as wide as the walls beside the
- * route allow, narrowing ahead of tight spots and easing out after them.
- * @param {!Array<number>} clearance Distance from each sample to the nearest
- *     wall, or 0 where the route runs through a building's passage.
+ * route allow, wider through corners, narrowing ahead of tight spots and
+ * easing out after them.
+ * @param {!Track} track With clearance: each sample's distance to the
+ *     nearest wall, or 0 where the route runs through a building's passage.
  * @return {!Float32Array}
  */
-export function halfWidths(clearance) {
+export function halfWidths(track) {
+  const {clearance, tx, tz} = track;
   const n = clearance.length;
-  const raw = clearance.map((c) => (c === 0 ? PASSAGE_HALF : Math.max(MIN_HALF, Math.min(MAX_HALF, c - 1.2))));
+  const raw = clearance.map((c, i) => {
+    if (c === 0) return PASSAGE_HALF;
+    const [a, b] = [(i - CORNER_SPAN + n) % n, (i + CORNER_SPAN) % n];
+    const turn = Math.abs(Math.atan2(tx[a] * tz[b] - tz[a] * tx[b], tx[a] * tx[b] + tz[a] * tz[b]));
+    const fade = Math.max(0, Math.min(1, (HAIRPIN + 0.5 - turn) / 0.5));
+    const most = MAX_HALF + Math.min(MOST_WIDENING, turn * CORNER_WIDENING) * fade;
+    return Math.max(MIN_HALF, Math.min(most, c - 1.2));
+  });
   const SPAN = 6;
   const narrowest = raw.map((_, i) => {
     let m = Infinity;

@@ -8,8 +8,9 @@
   <meta name="theme-color" content="#a9cfe6">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
   <link rel="stylesheet" href="src/style.css">
-  <link rel="preload" href="src/fonts/barlow-condensed-700-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="src/fonts/barlow-condensed-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="src/fonts/russo-one.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="src/fonts/mayro-kart-retro.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="src/fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="src/fonts/dseg7-classic-bold-italic.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Before any module or preload, so "three" resolves for all of them. -->
   <script type="importmap">
@@ -45,13 +46,13 @@
 
   <section class="title-screen" id="title">
     <h1 class="logo"><span class="logo-top">WashU</span><span class="logo-main" data-text="KART"><span>KART</span></span><span class="logo-sub">Campus Grand Prix</span></h1>
-    <p class="press" id="press">Loading</p>
+    <p class="press" id="press"><span class="loading"><i style="--i:0">N</i><i style="--i:1">o</i><i style="--i:2">w</i> <i style="--i:4">l</i><i style="--i:5">o</i><i style="--i:6">a</i><i style="--i:7">d</i><i style="--i:8">i</i><i style="--i:9">n</i><i style="--i:10">g</i></span></p>
     <p class="fineprint">An unofficial student project, not affiliated with Washington University in St. Louis. <span id="attribution"></span></p>
   </section>
 
   <section class="menu-screen" id="menu" hidden>
     <div class="band" aria-hidden="true">WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART</div>
-    <h2 class="heading">Main Menu</h2>
+    <h2 class="heading"><span>Main Menu</span></h2>
     <nav class="menu-list" aria-label="Main menu">
       <button id="play-race" data-pane="race">Race<small>Campus Loop, 3 laps against four rivals</small></button>
       <button id="play-free" data-pane="free">Free Drive<small>The whole campus, no rules</small></button>
@@ -71,16 +72,18 @@
         <dl class="facts keys">
           <dt>Drive</dt><dd>Arrow keys or WASD</dd>
           <dt>Drift</dt><dd>Space to hop, steer as you land, hold for sparks, let go to boost</dd>
+          <dt>Tricks</dt><dd>Off a jump, hold a direction to spin, flip (down) or roll (down and a side); Space with a direction for a grab, held until you let go. Land square or bail</dd>
+          <dt>Boost</dt><dd>F or Q burns the hype meter. Fill it for hype mode: unlimited boost and signature tricks</dd>
           <dt>Rocket start</dt><dd>Gas just as the third light comes on</dd>
           <dt>Item</dt><dd>Shift or E</dd>
           <dt>Back on course</dt><dd>R</dd>
           <dt>Pause</dt><dd>Esc</dd>
           <dt>Sound</dt><dd>M</dd>
-          <dt>Touch</dt><dd>The kart drives itself forward; steer, brake, drift and use items with the buttons</dd>
+          <dt>Touch</dt><dd>The kart drives itself forward; steer, brake, drift, boost and use items with the buttons. Drift is the trick button in the air</dd>
         </dl>
       </div>
       <div class="pane" data-pane="sound" hidden>
-        <dl class="facts"><dt>Sound</dt><dd id="sound-detail">On</dd></dl>
+        <dl class="facts"><dt>Sound</dt><dd id="sound-detail">On</dd><dt>Music</dt><dd>Somewhat Good: Karts by FlowerheadVGM, royalty free from itch.io</dd></dl>
         <p class="note">Press Enter to switch it. M switches it while driving.</p>
       </div>
     </div>
@@ -92,6 +95,8 @@
     <div class="lap race-only"><span>Lap</span><b id="lap-value">1/3</b></div>
     <div class="progress race-only" id="progress" aria-hidden="true"></div>
     <div class="charge" id="charge" aria-hidden="true"></div>
+    <div class="hype" id="hype" aria-hidden="true"><b class="word"></b><span class="cells"></span><i class="orb"></i></div>
+    <div class="tricks" id="tricks" aria-hidden="true"><div class="names" id="trick-names"></div><div class="points" id="trick-points"></div></div>
     <div class="item race-only empty" id="item"><span id="item-name"></span></div>
     <div class="location" id="place"></div>
     <div class="readout">
@@ -109,7 +114,7 @@
   </div>
 
   <section class="menu-screen overlay" id="results" hidden>
-    <h2 class="heading">Results</h2>
+    <h2 class="heading"><span>Results</span></h2>
     <ol class="results" id="results-list"></ol>
     <p class="best-line" id="results-best"></p>
     <nav class="menu-list" aria-label="After the race">
@@ -120,7 +125,7 @@
   </section>
 
   <section class="menu-screen overlay" id="pause" hidden>
-    <h2 class="heading">Paused</h2>
+    <h2 class="heading"><span>Paused</span></h2>
     <nav class="menu-list" aria-label="Pause">
       <button id="resume">Resume</button>
       <button id="restart">Restart</button>
@@ -136,6 +141,7 @@
     </div>
     <div class="pad right">
       <button data-touch="down" class="small">Brake</button>
+      <button data-touch="boost" class="small">Boost</button>
       <button data-touch="item" class="small race-only">Item</button>
       <button data-touch="drift">Drift</button>
     </div>

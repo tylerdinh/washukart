@@ -1,9 +1,11 @@
 /**
  * @fileoverview CPU drivers: they steer for a point a little way along the
  * race route, keep to their own line across it, ease off for sharp turns,
- * use items when they help, and get put back on course if they're stuck.
+ * use items when they help, throw a trick off most jumps, and get put
+ * back on course if they're stuck.
  */
 
+import {AIR_GRAVITY} from './kart.js';
 import {covered} from './race.js';
 
 /** How the AI's top speed bends toward the player's distance, per meter of gap. */
@@ -24,6 +26,10 @@ export class Driver {
     this.stuckTime = 0;
     this.itemTimer = 2 + Math.random() * 4;
     this.wobble = Math.random() * 10;
+    /** What to do on the jump under way, and how far into it; null on the ground. */
+    this.plan = null;
+    /** @type {?{target: !Object, time: number}} A racer this one wants payback on, and for how many more seconds. */
+    this.grudge = null;
   }
 
   /**
@@ -47,7 +53,13 @@ export class Driver {
     // Each driver drifts slowly around its own lane, so the pack spreads out,
     // closing to the middle where the route passes close to a wall.
     const room = t.clearance ? Math.min(1, Math.max(0, (t.clearance[i] - 2.6) / 2)) : 1;
-    const offset = this.lane * (0.6 + 0.4 * Math.sin(this.wobble)) * room;
+    let offset = this.lane * (0.6 + 0.4 * Math.sin(this.wobble)) * room;
+    // Holding a grudge, it lines up on its target when close, to ram it.
+    if (this.grudge && (this.grudge.time -= dt) <= 0) this.grudge = null;
+    const foe = this.grudge?.target.kart;
+    if (foe && Math.hypot(foe.x - kart.x, foe.z - kart.z) < 30) {
+      offset = -(foe.x - t.x[i]) * t.tz[i] + (foe.z - t.z[i]) * t.tx[i];
+    }
     const tx = t.x[i] + t.tz[i] * -offset;
     const tz = t.z[i] + t.tx[i] * offset;
     const want = Math.atan2(tz - kart.z, tx - kart.x);
@@ -64,7 +76,38 @@ export class Driver {
     const respawn = this.stuckTime > 1.6 || distance > 28;
     if (respawn) this.stuckTime = 0;
 
-    return {controls: {throttle, steer, drift: false}, useItem: this.wantsItem(dt, racers, diff), respawn};
+    const controls = {throttle, steer, drift: false};
+    this.trick(dt, controls);
+    return {controls, useItem: this.wantsItem(dt, racers, diff), respawn};
+  }
+
+  /**
+   * Off a jump big enough, usually does a trick: a spin, a flip or a grab,
+   * let go in time to land it.
+   * @param {number} dt
+   * @param {{throttle: number, steer: number, drift: boolean}} controls Changed in place.
+   */
+  trick(dt, controls) {
+    const kart = this.racer.kart;
+    if (!kart.launched || kart.grounded) {
+      this.plan = null;
+      return;
+    }
+    if (!this.plan) {
+      // Roughly how long the kart will be up, from how fast it left the ground.
+      const airtime = 2 * kart.vy / AIR_GRAVITY;
+      const pick = Math.floor(Math.random() * 4);
+      this.plan = airtime < 0.9 || Math.random() < 0.2 ? {t: 0, skip: true} :
+        {t: 0, steer: pick === 0 ? (Math.random() < 0.5 ? -1 : 1) : 0, down: pick === 1, grab: pick >= 2,
+          spin: pick === 3 ? (Math.random() < 0.5 ? -1 : 1) : 0};
+    }
+    const p = this.plan;
+    p.t += dt;
+    if (p.skip || p.t < 0.05) return;
+    const holding = p.t < 0.45;
+    controls.drift = p.grab && holding;
+    controls.throttle = p.down && holding ? -1 : controls.throttle;
+    controls.steer = holding ? p.steer || p.spin : 0;
   }
 
   /** Decides whether to use the item it holds now. */

@@ -117,7 +117,7 @@ export function setEngine(speed, throttle, running) {
 /**
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
- *     land, tier, tick, rocket, lap or stall.
+ *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind or smash.
  */
 export function play(name) {
   if (!ctx || muted) return;
@@ -169,4 +169,20 @@ export function play(name) {
     [523, 784, 1047].forEach((f, i) => tone(f, i * 0.07, 0.18, 'square', 0.08));
   } else if (name === 'lap') [784, 988].forEach((f, i) => tone(f, i * 0.1, 0.2, 'triangle', 0.12));
   else if (name === 'stall') tone(120, 0, 0.5, 'sawtooth', 0.12, 50);
+  else if (name === 'trick') noise(0.3, 600, 2400, 0.18);
+  else if (name === 'landed') [659, 988, 1319].forEach((f, i) => tone(f, i * 0.05, 0.14, 'triangle', 0.1));
+  else if (name === 'bail') {
+    tone(330, 0, 0.4, 'sawtooth', 0.12, 90);
+    noise(0.35, 700, 150, 0.3);
+  } else if (name === 'grind') {
+    noise(0.5, 5000, 2500, 0.2);
+    tone(1760, 0, 0.4, 'sawtooth', 0.03, 1500);
+  } else if (name === 'smash') {
+    noise(0.45, 1200, 200, 0.45);
+    [0, 0.05, 0.11].forEach((t0) => tone(180, t0, 0.12, 'square', 0.1, 90));
+  } else if (name === 'hype') {
+    tone(95, 0, 0.9, 'sawtooth', 0.2, 60);
+    tone(142, 0.02, 0.8, 'sawtooth', 0.12, 80);
+    noise(0.9, 250, 900, 0.3);
+  }
 }

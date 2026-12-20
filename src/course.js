@@ -2,7 +2,8 @@
  * @fileoverview The race course laid over the campus: a painted track with
  * rumble-strip curbs along the route, barriers along its edges with gaps
  * where the shortcuts leave, arrow boards at the corners, boost pads, jump
- * ramps, dirt tracks across the shortcuts, and the start and finish gantry.
+ * ramps, grind rails, dirt tracks across the shortcuts behind barricades
+ * that only a boosting kart can smash, and the start and finish gantry.
  * Its barriers, ramps and surface only count while it's shown, so free
  * driving still has the run of the campus.
  */
@@ -22,11 +23,26 @@ const DIRT_HALF = 2.4;
 /** A boost pad's half length and half width, and how long its boost lasts. */
 const PAD = {halfLength: 1.6, halfWidth: 1.2, boost: 1.1};
 /** A ramp's length, lip height, half width and the bevel down its sides. */
-const RAMP = {length: 5, height: 0.9, halfWidth: 1.7, bevel: 0.8};
+const RAMP = {length: 5, height: 1.2, halfWidth: 1.7, bevel: 0.8};
 /** Samples of route before a ramp where its boost pad sits. */
 const PAD_BEFORE_RAMP = 7;
 /** Item box rows per lap. */
 const ITEM_ROWS = 5;
+/**
+ * A grind rail: its length, the height a kart rides it at, how far either
+ * side of it a kart still rides it, the run up at its start, gentle enough
+ * not to throw a kart at full boost into the air, and the bevel down the
+ * run up's sides.
+ */
+const RAIL = {length: 24, height: 0.55, reach: 0.8, ramp: 7, bevel: 0.8};
+/**
+ * A barricade of boxes across a shortcut: its half width and depth, the
+ * speed a boosting kart must reach to smash it, and how long until it's
+ * stacked again.
+ */
+const BARRICADE = {halfWidth: 3.2, depth: 0.9, smash: 24, restack: 8};
+/** A kart's radius, for barricade hits. */
+const KART_RADIUS = 1.1;
 
 /** The race course. */
 export class Course {
@@ -38,7 +54,7 @@ export class Course {
     this.track = track;
     this.world = world;
     this.group = new THREE.Group();
-    this.half = halfWidths(track.clearance);
+    this.half = halfWidths(track);
     track.half = this.half;
     /** Whether a point is on the track or its curbs, anywhere round the lap. */
     this.onCourse = nearTrack(track, this.half, BARRIER_OFFSET - 0.2);
@@ -54,6 +70,10 @@ export class Course {
     this.addBarriers();
     this.addCornerBoards();
     this.addBoostsAndRamps();
+    this.rails = [];
+    this.addRails();
+    this.barricades = [];
+    this.addBarricades();
     this.itemRows = this.chooseItemRows();
     this.group.add(gantry(track, world));
     this.show(false);
@@ -300,8 +320,8 @@ export class Course {
   }
 
   /**
-   * Two jump ramps, each with a boost pad lined up before it, then boost
-   * pads on the other long straights.
+   * Up to three jump ramps, each with a boost pad lined up before it, then
+   * boost pads on the other long straights.
    */
   addBoostsAndRamps() {
     const t = this.track;
@@ -310,8 +330,8 @@ export class Course {
     const lane = (i, offset) => [t.x[i] + t.tz[i] * offset, t.z[i] - t.tx[i] * offset];
     let side = 1;
     let ramps = 0;
-    for (let i = 0; i < t.count && ramps < 2; i += 3) {
-      if (!this.clearStraight(i, 30) || !free(i, 120)) continue;
+    for (let i = 0; i < t.count && ramps < 3; i += 3) {
+      if (!this.clearStraight(i, 26) || !free(i, 55)) continue;
       const offset = side * this.half[i] * 0.45;
       this.addPad(...lane(i, offset), i);
       this.addRamp(...lane(i + PAD_BEFORE_RAMP, offset), i + PAD_BEFORE_RAMP);
@@ -417,6 +437,184 @@ export class Course {
   }
 
   /**
+   * Two grind rails on straights clear of the pads and ramps, to one side
+   * of the track, each with a run up to climb on by.
+   */
+  addRails() {
+    const t = this.track;
+    const metal = new THREE.MeshPhongMaterial({color: '#d7dbe2', shininess: 110, specular: '#ffffff'});
+    const post = new THREE.MeshLambertMaterial({color: '#2a2a2e'});
+    const stripes = new THREE.MeshLambertMaterial({map: stripeTexture()});
+    let side = -1;
+    for (let i = 40; i < t.count - 40 && this.rails.length < 2; i += 3) {
+      const length = Math.ceil(RAIL.length / t.step);
+      if (!this.clearStraight(i, length) || !this.taken.every((j) => Math.abs(i - j) > 35)) continue;
+      const offset = side * this.half[i] * 0.5;
+      const [tx, tz] = [t.tx[i], t.tz[i]];
+      const [x, z] = [t.x[i] + tz * offset, t.z[i] - tx * offset];
+      const rail = {x, z, tx, tz};
+      this.rails.push(rail);
+      this.taken.push(i);
+      side = -side;
+      const rise = (s) => (s < 0 || s > RAIL.length ? 0 : RAIL.height * Math.min(1, s / RAIL.ramp));
+      // Only the run up is part of the ground, with its sides beveled, so a
+      // kart crossing the rail rides over a gentle bump rather than a step.
+      // On the rail itself, rideRail holds the kart up.
+      this.world.addRamp((px, pz) => {
+        const [dx, dz] = [px - x, pz - z];
+        if (Math.abs(dx) > RAIL.ramp + 3 || Math.abs(dz) > RAIL.ramp + 3) return 0;
+        const s = dx * tx + dz * tz;
+        const side = Math.abs(-dx * tz + dz * tx);
+        if (s < 0 || s > RAIL.ramp || side > RAIL.reach + RAIL.bevel) return 0;
+        return rise(s) * Math.min(1, (RAIL.reach + RAIL.bevel - side) / RAIL.bevel);
+      });
+      // The pipe runs just under a riding kart's floor.
+      const at = (s) => {
+        const [px, pz] = [x + tx * s, z + tz * s];
+        return new THREE.Vector3(px, this.world.groundAt(px, pz) + rise(Math.min(s, RAIL.length)) + 0.08, pz);
+      };
+      const points = [at(-0.3), at(0), at(RAIL.ramp)];
+      for (let s = RAIL.ramp + 2; s < RAIL.length; s += 2) points.push(at(s));
+      points.push(at(RAIL.length));
+      const pipe = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 64, 0.08, 8), metal);
+      this.group.add(pipe);
+      for (let s = RAIL.ramp; s <= RAIL.length; s += 4) {
+        const top = at(s);
+        const ground = top.y - RAIL.height - 0.08;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, top.y - ground), post);
+        leg.position.set(top.x, (top.y + ground) / 2, top.z);
+        this.group.add(leg);
+      }
+      const end = at(RAIL.length);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.5, RAIL.height + 0.15, 0.5), stripes);
+      cap.position.set(end.x + tx * 0.25, end.y - (RAIL.height + 0.15) / 2 + 0.08, end.z + tz * 0.25);
+      cap.rotation.y = -Math.atan2(tz, tx);
+      this.group.add(cap);
+    }
+  }
+
+  /**
+   * A wall of moving boxes across each shortcut, just off the track: drive
+   * into it boosting flat out and it flies apart; otherwise it stops you.
+   */
+  addBarricades() {
+    const box = new THREE.MeshLambertMaterial({map: boxTexture()});
+    for (const cut of this.track.shortcuts) {
+      const len = Math.hypot(cut.bx - cut.ax, cut.bz - cut.az);
+      const [dx, dz] = [(cut.bx - cut.ax) / len, (cut.bz - cut.az) / len];
+      let s = 0;
+      while (s < len / 2 && this.onCourse(cut.ax + dx * s, cut.az + dz * s)) s += 0.5;
+      s += 3;
+      const [x, z] = [cut.ax + dx * s, cut.az + dz * s];
+      const boxes = [];
+      const size = 1.05;
+      const across = Math.floor(BARRICADE.halfWidth * 2 / size);
+      for (let row = 0; row < 2; row++) {
+        for (let k = 0; k < across - row; k++) {
+          const l = (k - (across - row - 1) / 2) * size;
+          const [px, pz] = [x - dz * l, z + dx * l];
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(size * 0.96, size * 0.8, size * 0.9), box);
+          const home = new THREE.Vector3(px, this.world.groundAt(px, pz) + size * 0.4 + row * size * 0.8, pz);
+          mesh.position.copy(home);
+          mesh.rotation.y = -Math.atan2(dz, dx) + (Math.random() - 0.5) * 0.12;
+          this.group.add(mesh);
+          boxes.push({mesh, home, turn: mesh.rotation.y, v: new THREE.Vector3(), spin: new THREE.Vector3()});
+        }
+      }
+      this.barricades.push({x, z, dx, dz, boxes, down: 0});
+    }
+  }
+
+  /**
+   * Smashes a barricade, or stops a kart that hits it without the speed.
+   * @param {!Object} b The barricade.
+   * @param {!Object} k The kart.
+   */
+  hitBarricade(b, k) {
+    const [rx, rz] = [k.x - b.x, k.z - b.z];
+    const along = rx * b.dx + rz * b.dz;
+    const side = -rx * b.dz + rz * b.dx;
+    const reach = BARRICADE.depth / 2 + KART_RADIUS;
+    if (Math.abs(side) > BARRICADE.halfWidth + 0.5 || Math.abs(along) > reach) return;
+    if (k.boosting && k.speed > BARRICADE.smash) {
+      b.down = BARRICADE.restack;
+      for (const piece of b.boxes) {
+        const spread = (Math.random() - 0.5) * 8;
+        piece.v.set(k.vx * 0.7 - b.dz * spread, 4 + Math.random() * 6, k.vz * 0.7 + b.dx * spread);
+        piece.spin.set(Math.random() * 10 - 5, Math.random() * 10 - 5, Math.random() * 10 - 5);
+      }
+      k.events.push('smash');
+      k.addHype(0.06);
+      return;
+    }
+    const out = Math.sign(along) || -1;
+    k.x += b.dx * (out * reach - along);
+    k.z += b.dz * (out * reach - along);
+    const into = (k.vx * b.dx + k.vz * b.dz) * out;
+    if (into < 0) {
+      k.vx -= 1.3 * into * b.dx * out;
+      k.vz -= 1.3 * into * b.dz * out;
+      if (-into > 6) k.events.push('bonk');
+    }
+  }
+
+  /** Flies smashed boxes apart, and stacks them again once the coast is clear. */
+  updateBarricade(b, dt) {
+    if (b.down <= 0) return;
+    b.down -= dt;
+    for (const piece of b.boxes) {
+      const m = piece.mesh;
+      if (b.down <= 0) {
+        m.position.copy(piece.home);
+        m.rotation.set(0, piece.turn, 0);
+        m.visible = true;
+        continue;
+      }
+      if (BARRICADE.restack - b.down > 1.6) {
+        m.visible = false;
+        continue;
+      }
+      piece.v.y -= 22 * dt;
+      m.position.addScaledVector(piece.v, dt);
+      const floor = this.world.groundAt(m.position.x, m.position.z) + 0.4;
+      if (m.position.y < floor) {
+        m.position.y = floor;
+        piece.v.multiplyScalar(0.5);
+        piece.v.y = Math.abs(piece.v.y) * 0.3;
+      }
+      m.rotation.x += piece.spin.x * dt;
+      m.rotation.y += piece.spin.y * dt;
+      m.rotation.z += piece.spin.z * dt;
+    }
+  }
+
+  /**
+   * Keeps a kart riding a rail on it: centered over the pipe, pointing
+   * along it, and grinding.
+   */
+  rideRail(rail, k, dt) {
+    const [rx, rz] = [k.x - rail.x, k.z - rail.z];
+    const along = rx * rail.tx + rz * rail.tz;
+    const side = -rx * rail.tz + rz * rail.tx;
+    if (along < RAIL.ramp - 0.5 || along > RAIL.length || Math.abs(side) > RAIL.reach || k.vy > 3) return;
+    const ground = this.world.groundAt(k.x, k.z);
+    if (!k.grindTime && k.y - ground < RAIL.height * 0.8) return;
+    k.railFloor = ground + RAIL.height;
+    const pull = Math.min(1, dt * 10);
+    k.x += rail.tz * side * pull;
+    k.z -= rail.tx * side * pull;
+    const across = -k.vx * rail.tz + k.vz * rail.tx;
+    k.vx += rail.tz * across * pull;
+    k.vz -= rail.tx * across * pull;
+    let turn = Math.atan2(rail.tz, rail.tx) - k.heading;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    // A kart that hits the rail backwards rides it backwards.
+    if (Math.abs(turn) > Math.PI / 2) turn = Math.atan2(Math.sin(turn + Math.PI), Math.cos(turn + Math.PI));
+    k.heading += turn * Math.min(1, dt * 6);
+    k.grind(dt);
+  }
+
+  /**
    * Scrolls the boost pads' arrows and gives a boost to each kart that rolls
    * over one.
    * @param {number} dt
@@ -425,8 +623,11 @@ export class Course {
   update(dt, racers) {
     this.time += dt;
     this.padTexture.offset.x = -this.time * 1.8;
+    for (const b of this.barricades) this.updateBarricade(b, dt);
     for (const r of racers) {
       const k = r.kart;
+      for (const rail of this.rails) this.rideRail(rail, k, dt);
+      for (const b of this.barricades) if (b.down <= 0) this.hitBarricade(b, k);
       if (!k.grounded || this.time - (this.padTimes.get(k) ?? -1) < 0.6) continue;
       for (const p of this.pads) {
         const [dx, dz] = [k.x - p.x, k.z - p.z];
@@ -438,6 +639,50 @@ export class Course {
       }
     }
   }
+}
+
+/** @return {!THREE.CanvasTexture} Yellow and black hazard stripes. */
+function stripeTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffd21f';
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#1b1b1d';
+  for (let k = -64; k < 128; k += 24) {
+    g.beginPath();
+    g.moveTo(k, 0);
+    g.lineTo(k + 12, 0);
+    g.lineTo(k + 12 - 64, 64);
+    g.lineTo(k - 64, 64);
+    g.fill();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+/** @return {!THREE.CanvasTexture} A cardboard moving box, taped shut, with a this-way-up mark. */
+function boxTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b98a55';
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = 'rgba(0, 0, 0, 0.12)';
+  for (let y = 0; y < 64; y += 4) g.fillRect(0, y, 64, 1);
+  g.fillStyle = '#d9c7a0';
+  g.fillRect(27, 0, 10, 64);
+  g.strokeStyle = '#3a2a1a';
+  g.lineWidth = 3;
+  for (const x of [10, 50]) {
+    g.beginPath();
+    g.moveTo(x, 44);
+    g.lineTo(x, 22);
+    g.moveTo(x - 6, 28);
+    g.lineTo(x, 22);
+    g.lineTo(x + 6, 28);
+    g.stroke();
+  }
+  return new THREE.CanvasTexture(c);
 }
 
 /** @return {!THREE.CanvasTexture} Red and white rumble-strip blocks, one of each per tile. */
@@ -581,7 +826,7 @@ function gantry(track, world) {
     g.fillRect((i % 64) * 16, i < 64 ? 0 : 112, 16, 16);
   }
   g.fillStyle = '#f2d031';
-  g.font = 'italic 800 72px "Barlow Condensed", sans-serif';
+  g.font = 'italic 72px "Russo One", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('START / FINISH', 512, 66);

@@ -11,7 +11,7 @@ let touchMode = false;
 const KEYS = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  Space: 'drift', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
+  Space: 'drift', KeyF: 'boost', KeyQ: 'boost', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
   KeyR: 'respawn', KeyM: 'mute', Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
 };
 
@@ -55,7 +55,7 @@ export function prefersTouch() {
 
 /**
  * The driving controls this frame.
- * @return {{throttle: number, steer: number, drift: boolean}}
+ * @return {{throttle: number, steer: number, drift: boolean, boost: boolean}}
  */
 export function readControls() {
   let throttle = (held.has('up') ? 1 : 0) - (held.has('down') ? 1 : 0);
@@ -64,6 +64,7 @@ export function readControls() {
     throttle,
     steer: (held.has('left') ? 1 : 0) - (held.has('right') ? 1 : 0),
     drift: held.has('drift'),
+    boost: held.has('boost'),
   };
 }
 

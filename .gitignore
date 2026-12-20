@@ -6,3 +6,4 @@ reports/
 brag-output/
 staging/
 .claude/*.lock
+/music/
