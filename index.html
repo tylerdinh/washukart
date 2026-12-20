@@ -2,20 +2,65 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <title>WashU Kart</title>
-  <meta name="description" content="A kart racer around the WashU campus.">
-  <meta name="theme-color" content="#111111">
+  <meta name="description" content="Drive a kart anywhere on the WashU campus, and race through it.">
+  <meta name="theme-color" content="#a9cfe6">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
   <link rel="stylesheet" href="src/style.css">
   <link rel="preload" href="src/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="src/fonts/dmsans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="src/vendor/three.module.min.js">
+  <link rel="modulepreload" href="src/vendor/three.core.js">
   <link rel="modulepreload" href="src/game.js">
+  <link rel="modulepreload" href="src/world.js">
+  <link rel="modulepreload" href="src/buildings.js">
+  <link rel="modulepreload" href="src/textures.js">
+  <link rel="modulepreload" href="src/post.js">
+  <link rel="modulepreload" href="src/rng.js">
+  <link rel="modulepreload" href="src/kart.js">
+  <link rel="modulepreload" href="src/input.js">
   <link rel="modulepreload" href="src/analytics.js">
+  <link rel="modulepreload" href="src/terrain.js">
+  <link rel="preload" href="src/campus.json" as="fetch" crossorigin>
+  <link rel="preload" href="src/terrain.json" as="fetch" crossorigin>
 </head>
 <body>
   <canvas id="scene" aria-hidden="true"></canvas>
-  <div class="title"><h1>WashU Kart</h1></div>
+
+  <section class="menu" id="menu">
+    <div class="menu-card">
+      <h1>WashU Kart</h1>
+      <p class="tagline">The whole campus is the track.</p>
+      <p class="loading" id="loading">Laying out campus…</p>
+      <div class="menu-buttons">
+        <button id="play-free" class="primary">Free drive</button>
+      </div>
+      <dl class="keys">
+        <dt>Drive</dt><dd>Arrow keys or WASD</dd>
+        <dt>Drift</dt><dd>Hold Space while turning, release to boost</dd>
+        <dt>Reset</dt><dd>R</dd>
+      </dl>
+    </div>
+    <p class="fineprint">An unofficial student project, not affiliated with Washington University in St. Louis. <span id="attribution"></span></p>
+  </section>
+
+  <div class="hud" id="hud" hidden>
+    <div class="place" id="place"></div>
+    <div class="speed"><span id="speed">0</span><small>km/h</small></div>
+    <canvas class="minimap" id="minimap" width="180" height="180" aria-hidden="true"></canvas>
+  </div>
+
+  <div class="touch-controls" aria-hidden="true">
+    <div class="pad left">
+      <button data-touch="left">◀</button>
+      <button data-touch="right">▶</button>
+    </div>
+    <div class="pad right">
+      <button data-touch="down" class="small">Brake</button>
+      <button data-touch="drift">Drift</button>
+    </div>
+  </div>
 
   <script type="importmap">
     {"imports": {"three": "./src/vendor/three.module.min.js"}}

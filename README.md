@@ -1,24 +1,45 @@
 # WashU Kart
 
-A kart racer around the Washington University in St. Louis campus.
+A kart racer where the whole Washington University in St. Louis campus is the track: Brookings Hall and its arch, the quads, Mudd Field, Forsyth Boulevard, the South 40 and the streets around them, built from real map and elevation data with a PS2-era look.
+
+Play it at **https://tylerdinh.github.io/washukart/**.
 
 An unofficial student project. Not affiliated with or endorsed by Washington University in St. Louis.
 
+## Controls
+
+| | Keyboard | Touch |
+|---|---|---|
+| Drive | Arrow keys or WASD | Accelerates on its own; ◀ ▶ to steer |
+| Drift | Hold Space while turning, release to boost | Drift |
+| Brake / reverse | Down or S | Brake |
+| Reset | R | |
+
 ## Run it
 
-It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Fraunces and DM Sans, bundled in `src/fonts/` under the SIL Open Font License.
+It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Fraunces and DM Sans, bundled in `src/fonts/` under the SIL Open Font License. Every texture is painted on a canvas at load, so there are no image files.
 
 ```sh
 npm start   # serves on http://localhost:8000
-npm test    # runs test/*.test.js
+npm test    # race progress and standings tests
 ```
+
+## The campus data
+
+The world is baked into three JSON files by scripts in `scripts/`. Rerun them to pick up map changes:
+
+- `node scripts/osm.js` writes `src/campus.json` from [OpenStreetMap](https://www.openstreetmap.org/copyright): building footprints with heights, roads and paths (including passages through buildings, which become arches), lawns and other ground, and trees. © OpenStreetMap contributors, under the ODbL.
+- `node scripts/elevation.js` writes `src/terrain.json`, a 16 m elevation grid from the USGS 3DEP 10 m model through [OpenTopoData](https://www.opentopodata.org/). This is what puts Brookings on its rise above the front steps.
+- `node scripts/route.js` writes `src/route.json`, the race loop: the shortest way along mapped paths through a list of landmarks, checked for clearance from every wall.
+
+The map area and its projection to meters are in `scripts/geo.js`.
 
 ## Publishing
 
-`.github/workflows/pages.yml` runs the tests, stamps local files with the commit so browsers never mix old and new versions (`scripts/stamp.js`), and deploys to GitHub Pages on every push to `main` or on demand from the Actions tab. In the repository settings, set Pages > Source to "GitHub Actions".
+`.github/workflows/pages.yml` runs the tests, stamps local files with the commit so browsers never mix old and new versions (`scripts/stamp.js`), and deploys to GitHub Pages on every push to `main` or on demand from the Actions tab.
 
 ## Visitor stats
 
-The page loads [GoatCounter](https://www.goatcounter.com) for cookieless, anonymous visitor counts, using the site code `washukart` (in `index.html`). Visits from localhost aren't counted. `track()` in `src/analytics.js` records anonymous events; none carries an identifier.
+The page loads [GoatCounter](https://www.goatcounter.com) for cookieless, anonymous visitor counts, using the site code `washukart` (in `index.html`). Visits from localhost aren't counted. `track()` in `src/analytics.js` records anonymous events (`start/free`, `start/race`, `race-finish/<place>`); none carries an identifier.
 
 `scripts/goatcounter.js` reads the stats through the API (needs a `GOATCOUNTER_TOKEN` with read access to stats).

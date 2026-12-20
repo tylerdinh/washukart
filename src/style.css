@@ -35,7 +35,15 @@
 }
 
 :root {
-  color-scheme: dark;
+  --red: #c8102e;
+  --green: #1f6f4a;
+  --ink: #1d1b19;
+  --paper: #f6efe1;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 html,
@@ -43,28 +51,250 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #111;
-  color: #f4ead6;
+  background: #a9cfe6;
+  color: var(--ink);
   font-family: 'DM Sans', system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
 }
 
 #scene {
+  position: fixed;
+  inset: 0;
   display: block;
   width: 100vw;
   height: 100vh;
 }
 
-.title {
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Menu */
+
+.menu {
   position: fixed;
   inset: 0;
   display: grid;
-  place-content: center;
-  text-align: center;
+  place-items: center;
+  padding: 24px;
+  background: linear-gradient(180deg, rgba(20, 30, 40, 0) 40%, rgba(20, 30, 40, 0.45));
+}
+
+.menu[hidden] {
+  display: none;
+}
+
+.menu-card {
+  width: min(420px, 100%);
+  padding: 28px 28px 22px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.menu h1 {
+  margin: 0;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: clamp(2.4rem, 9vw, 3.4rem);
+  line-height: 1;
+  color: var(--red);
+}
+
+.tagline {
+  margin: 8px 0 20px;
+  font-size: 1.05rem;
+}
+
+.loading {
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  color: #6b645b;
+}
+
+.ready .loading {
+  display: none;
+}
+
+.menu-buttons {
+  display: grid;
+  gap: 10px;
+}
+
+.menu-buttons button {
+  padding: 13px 16px;
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-align: left;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 3px 3px 0 var(--ink);
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+}
+
+.menu-buttons button.primary {
+  color: #fff;
+  background: var(--red);
+}
+
+.menu-buttons button:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+body:not(.ready) .menu-buttons button {
+  opacity: 0.5;
   pointer-events: none;
 }
 
-.title h1 {
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 20px 0 0;
+  font-size: 0.85rem;
+}
+
+.keys dt {
+  font-weight: 700;
+}
+
+.keys dd {
   margin: 0;
+  color: #4d4740;
+}
+
+.fineprint {
+  position: fixed;
+  bottom: 10px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0 16px;
+  font-size: 0.72rem;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* HUD */
+
+.hud[hidden] {
+  display: none;
+}
+
+.place {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
   font-family: 'Fraunces', Georgia, serif;
-  font-size: clamp(2.5rem, 8vw, 5rem);
+  font-weight: 700;
+  font-size: 1.1rem;
+  white-space: nowrap;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  transition: opacity 300ms ease;
+}
+
+.place.faded,
+.place:empty {
+  opacity: 0;
+}
+
+.speed {
+  position: fixed;
+  right: 16px;
+  bottom: 208px;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 700;
+  font-size: 2rem;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 2px 2px 0 var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed small {
+  margin-left: 4px;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.8rem;
+}
+
+.minimap {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 180px;
+  height: 180px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #7aa653;
+}
+
+/* Touch */
+
+.touch-controls {
+  display: none;
+}
+
+.touch .hud:not([hidden]) ~ .touch-controls {
+  display: flex;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  justify-content: space-between;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.touch .minimap {
+  top: max(60px, env(safe-area-inset-top));
+  bottom: auto;
+  width: 120px;
+  height: 120px;
+}
+
+.touch .speed {
+  top: 190px;
+  bottom: auto;
+  font-size: 1.4rem;
+}
+
+.pad {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.pad button {
+  width: 76px;
+  height: 76px;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: rgba(246, 239, 225, 0.75);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.pad button.small {
+  width: 58px;
+  height: 58px;
+  font-size: 0.8rem;
+}
+
+.pad button.down {
+  background: var(--paper);
+  transform: scale(0.94);
 }
