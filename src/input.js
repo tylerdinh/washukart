@@ -11,8 +11,8 @@ let touchMode = false;
 const KEYS = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  Space: 'drift', KeyF: 'boost', KeyQ: 'boost', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
-  KeyR: 'respawn', KeyM: 'mute', Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
+  Space: 'drift', KeyF: 'hype', KeyQ: 'hype', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
+  KeyR: 'respawn', Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
 };
 
 /** Starts listening to the keyboard and the touch buttons in the page. */
@@ -55,7 +55,8 @@ export function prefersTouch() {
 
 /**
  * The driving controls this frame.
- * @return {{throttle: number, steer: number, drift: boolean, boost: boolean}}
+ * @return {{throttle: number, steer: number, drift: boolean, hype: boolean, freestyle: boolean,
+ *     dirs: !Array<string>}}
  */
 export function readControls() {
   let throttle = (held.has('up') ? 1 : 0) - (held.has('down') ? 1 : 0);
@@ -63,8 +64,13 @@ export function readControls() {
   return {
     throttle,
     steer: (held.has('left') ? 1 : 0) - (held.has('right') ? 1 : 0),
-    drift: held.has('drift'),
-    boost: held.has('boost'),
+    // Enter, the menus' confirm key, is the drift and trick button too.
+    drift: held.has('drift') || held.has('confirm'),
+    hype: held.has('hype'),
+    // Touch steering can't tap out combos, so any trick press in hype mode makes a signature trick.
+    freestyle: touchMode,
+    // The arrow keys themselves, for combos: up and down cancel out in the throttle.
+    dirs: ['up', 'down', 'left', 'right'].filter((d) => held.has(d)).map((d) => d[0].toUpperCase()),
   };
 }
 

@@ -53,17 +53,30 @@ const ASPHALT = '#5a5d63';
  *   normalAt: function(number, number): !THREE.Vector3,
  *   layOn: function(!Array<!Array<!Array<number>>>, number, boolean=): !THREE.BufferGeometry,
  *   update: function(number),
- *   surfaceAt: function(number, number): number,
+ *   surfaceAt: function(number, number, number=): number,
  *   collide: function(!Object, number): ?{nx: number, nz: number},
  *   blocked: function(number, number, number): boolean,
  *   placeAt: function(number, number): string,
- *   addBarrier: function(number, number, number, number),
- *   addRamp: function(function(number, number): number),
- *   paveCourse: function(!Array<!Array<!Array<number>>>, number),
- *   setCourse: function(boolean),
+ *   course: function(boolean=): !CourseLayer,
+ *   setCourse: function(?CourseLayer),
  * }}
  */
 export let World;
+
+/**
+ * A race course's own barriers, ramps and track surface, which count only
+ * while it's the course set out. A course in the sky lifts karts on it
+ * clear of the campus's walls and trees.
+ * @typedef {{
+ *   addBarrier: function(number, number, number, number),
+ *   addRamp: function(function(number, number): number),
+ *   paveCourse: function(!Array<!Array<!Array<number>>>, number),
+ * }}
+ */
+export let CourseLayer;
+
+/** How far above the ground a kart on a course in the sky clears the campus's walls and trees. */
+const SKY_CLEAR = 6;
 
 /**
  * Builds the campus.
@@ -89,13 +102,11 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
   const inside = (x, z) => x >= minX && x <= maxX && z >= minZ && z <= maxZ;
   // Everything stands on the ground as drawn, so nothing sinks into it or floats over it.
   const groundAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
-  // The race course's barriers, ramps and track surface count only while it's out.
-  let courseOn = false;
-  const barriers = new SegmentGrid(minX, minZ, maxX - minX, maxZ - minZ);
-  const ramps = [];
+  // The course set out, whose barriers, ramps and track surface count; null in free drive.
+  let active = null;
   const heightAt = (x, z) => {
     let y = groundAt(x, z);
-    if (courseOn) for (const ramp of ramps) y += ramp(x, z);
+    if (active) for (const ramp of active.ramps) y += ramp(x, z);
     return y;
   };
   const width = maxX - minX;
@@ -117,10 +128,11 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
     return flatGeometry(pos, uv, normal);
   };
   const surface = paintSurface(campus);
-  const course = new Uint8Array(surface.data.length).fill(NO_SURFACE);
 
   group.add(buildBuildings(campus.buildings, passages, segments, heightAt, rng));
-  group.add(...treeMeshes(campus.trees, segments, heightAt, rng));
+  const trees = treeMeshes(campus.trees, segments, heightAt, rng);
+  group.add(trees.trunk, trees.canopy);
+  const knocked = new Knocked(trees, group);
   group.add(boundaryHedge(campus.bounds, heightAt));
   const landmarks = buildLandmarks(campus, heightAt, segments, layOn);
   group.add(landmarks.group);
@@ -148,43 +160,94 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
      * meters above it, and over stair treads unless overSteps is false.
      */
     layOn,
-    /** Animates clocks, fountains and weather vanes. */
-    update: landmarks.update,
-    surfaceAt(x, z) {
+    /** Animates clocks, fountains and weather vanes, and trees knocked flying. */
+    update(time) {
+      landmarks.update(time);
+      knocked.update(time);
+    },
+    /**
+     * Knocks flying every tree a body at (x, z) overlaps, as a boosting kart
+     * does, clearing them out of its way.
+     * @param {number} x
+     * @param {number} z
+     * @param {number} radius The body's.
+     * @param {number} vx The body's velocity, which the trees take with them.
+     * @param {number} vz
+     * @return {number} How many were knocked.
+     */
+    smash(x, z, radius, vx, vz) {
+      let count = 0;
+      for (const item of segments.near(x, z)) {
+        const tag = item[5];
+        if (!tag || tag.down || Math.hypot(item[0] - x, item[1] - z) > radius + item[4]) continue;
+        knocked.knock(tag, vx, vz);
+        count++;
+      }
+      return count;
+    },
+    /**
+     * The surface at (x, z): the course's where it's paved, else the
+     * campus's. A body high on a course in the sky is on its deck, which
+     * drives like road whatever lies far below.
+     * @param {number} x
+     * @param {number} z
+     * @param {number=} y The body's height, if it has one.
+     * @return {number} A Surface.
+     */
+    surfaceAt(x, z, y = -Infinity) {
+      if (active?.sky && y - groundAt(x, z) > SKY_CLEAR) return Surface.ROAD;
       const px = Math.floor(x - minX);
       const pz = Math.floor(z - minZ);
       if (px < 0 || pz < 0 || px >= surface.width || pz >= surface.height) return Surface.ROUGH;
       const i = pz * surface.width + px;
-      return courseOn && course[i] !== NO_SURFACE ? course[i] : surface.data[i];
+      const paved = active?.surface[i];
+      return paved != null && paved !== NO_SURFACE ? paved : surface.data[i];
     },
     collide(body, radius) {
-      const hit = segments.collide(body, radius, campus.bounds);
-      return (courseOn && barriers.collide(body, radius, campus.bounds)) || hit;
+      const aloft = active?.sky && body.y - groundAt(body.x, body.z) > SKY_CLEAR;
+      const hit = aloft ? null : segments.collide(body, radius, campus.bounds);
+      return (active && active.barriers.collide(body, radius, campus.bounds)) || hit;
     },
-    /** Adds a race-course barrier from (ax, az) to (bx, bz). */
-    addBarrier(ax, az, bx, bz) {
-      barriers.add(ax, az, bx, bz);
+    /**
+     * Makes a race course's layer of barriers, ramps and surface.
+     * @param {boolean=} sky Whether the course is in the sky, above the campus.
+     * @return {!CourseLayer}
+     */
+    course(sky = false) {
+      const layer = {sky, ramps: [], barriers: new SegmentGrid(minX, minZ, maxX - minX, maxZ - minZ),
+        surface: new Uint8Array(surface.data.length).fill(NO_SURFACE)};
+      return {
+        layer,
+        /** Adds a barrier from (ax, az) to (bx, bz). */
+        addBarrier(ax, az, bx, bz) {
+          layer.barriers.add(ax, az, bx, bz);
+        },
+        /** Adds a ramp: a function giving its height above the ground at (x, z). */
+        addRamp(ramp) {
+          layer.ramps.push(ramp);
+        },
+        /** Gives the course's convex polygons, corners [x, z, ...], a surface. */
+        paveCourse(polys, kind) {
+          const g = surface.canvas.getContext('2d', {willReadFrequently: true});
+          g.setTransform(1, 0, 0, 1, -minX, -minZ);
+          g.clearRect(minX, minZ, surface.width, surface.height);
+          g.fillStyle = '#fff';
+          for (const poly of polys) fillRing(g, poly.flatMap(([x, z]) => [x, z]));
+          const alpha = g.getImageData(0, 0, surface.width, surface.height).data;
+          // Stairs stay stairs, whatever runs over them.
+          for (let i = 0; i < layer.surface.length; i++) {
+            if (alpha[i * 4 + 3] > 127 && surface.data[i] !== Surface.STEPS) layer.surface[i] = kind;
+          }
+        },
+      };
     },
-    /** Adds a race-course ramp: a function giving its height above the ground at (x, z). */
-    addRamp(ramp) {
-      ramps.push(ramp);
-    },
-    /** Gives the race course's convex polygons, corners [x, z, ...], a surface. */
-    paveCourse(polys, kind) {
-      const g = surface.canvas.getContext('2d', {willReadFrequently: true});
-      g.setTransform(1, 0, 0, 1, -minX, -minZ);
-      g.clearRect(minX, minZ, surface.width, surface.height);
-      g.fillStyle = '#fff';
-      for (const poly of polys) fillRing(g, poly.flatMap(([x, z]) => [x, z]));
-      const alpha = g.getImageData(0, 0, surface.width, surface.height).data;
-      // Stairs stay stairs, whatever runs over them.
-      for (let i = 0; i < course.length; i++) {
-        if (alpha[i * 4 + 3] > 127 && surface.data[i] !== Surface.STEPS) course[i] = kind;
-      }
-    },
-    /** Turns the race course's barriers, ramps and surface on or off. */
-    setCourse(on) {
-      courseOn = on;
+    /**
+     * Sets a race course out, so its barriers, ramps and surface count, or
+     * none, for free driving.
+     * @param {?CourseLayer} course
+     */
+    setCourse(course) {
+      active = course ? course.layer : null;
     },
     /** @return {boolean} Whether a circle at (x, z) overlaps a wall or tree. */
     blocked(x, z, radius) {
@@ -970,8 +1033,9 @@ export function buildSky(sunDirection) {
 
 /**
  * Trees as two instanced meshes, trunks and leafy canopies of a few lumps
- * each; every tree is also a round obstacle.
- * @return {!Array<!THREE.InstancedMesh>}
+ * each; every tree is also a round obstacle, tagged with its index so it
+ * can be knocked down.
+ * @return {{trunk: !THREE.InstancedMesh, canopy: !THREE.InstancedMesh}}
  */
 function treeMeshes(trees, segments, heightAt, rng) {
   const count = trees.length / 2;
@@ -995,9 +1059,101 @@ function treeMeshes(trees, segments, heightAt, rng) {
     canopy.setMatrixAt(i, m);
     c.setHSL(0.22 + rng() * 0.08, 0.5 + rng() * 0.2, 0.42 + rng() * 0.12);
     canopy.setColorAt(i, c);
-    segments.addPoint(x, z, 0.45 * s);
+    segments.addPoint(x, z, 0.45 * s, {tree: i, down: false});
   }
-  return [trunk, canopy];
+  return {trunk, canopy};
+}
+
+/** Seconds a knocked tree flies before it's gone, and until it grows back. */
+const FLIGHT = 2.5;
+const REGROW = 25;
+
+/**
+ * Trees knocked flying: each is hidden where it stood, and a copy tumbles
+ * away off screen until it's gone; later the tree is back.
+ */
+class Knocked {
+  /**
+   * @param {{trunk: !THREE.InstancedMesh, canopy: !THREE.InstancedMesh}} trees
+   * @param {!THREE.Group} group Where the flying copies go.
+   */
+  constructor(trees, group) {
+    this.trees = trees;
+    this.group = group;
+    /** @type {!Array<!Object>} */
+    this.flying = [];
+    /** @type {!Array<!Object>} */
+    this.down = [];
+    this.last = null;
+  }
+
+  /**
+   * Knocks one tree flying along a velocity.
+   * @param {{tree: number, down: boolean}} tag The tree's obstacle tag.
+   */
+  knock(tag, vx, vz) {
+    const {trunk, canopy} = this.trees;
+    const i = tag.tree;
+    const [mt, mc] = [new THREE.Matrix4(), new THREE.Matrix4()];
+    trunk.getMatrixAt(i, mt);
+    canopy.getMatrixAt(i, mc);
+    tag.down = true;
+    this.down.push({tag, mt, mc, back: (this.last ?? 0) + REGROW});
+    const gone = new THREE.Matrix4().makeScale(0, 0, 0);
+    trunk.setMatrixAt(i, gone);
+    canopy.setMatrixAt(i, gone);
+    trunk.instanceMatrix.needsUpdate = true;
+    canopy.instanceMatrix.needsUpdate = true;
+
+    // The copy pivots about the trunk's foot, so it tumbles like a felled tree.
+    const copy = new THREE.Group();
+    const base = new THREE.Vector3().setFromMatrixPosition(mt);
+    copy.position.copy(base);
+    const color = new THREE.Color();
+    canopy.getColorAt(i, color);
+    for (const [mesh, m, material] of [[trunk, mt, trunk.material],
+      [canopy, mc, canopy.material.clone()]]) {
+      const part = new THREE.Mesh(mesh.geometry, material);
+      part.applyMatrix4(new THREE.Matrix4().makeTranslation(-base.x, -base.y, -base.z).multiply(m));
+      if (mesh === canopy) part.material.color = color;
+      copy.add(part);
+    }
+    this.group.add(copy);
+    const speed = Math.hypot(vx, vz) || 1;
+    const side = (Math.random() - 0.5) * 10;
+    this.flying.push({copy, t: 0,
+      v: new THREE.Vector3(vx * 0.9 - vz / speed * side, 11 + Math.random() * 6, vz * 0.9 + vx / speed * side),
+      spin: new THREE.Vector3(Math.random() * 8 - 4, Math.random() * 6 - 3, Math.random() * 8 - 4)});
+  }
+
+  /** Flies knocked trees off, and grows back the ones whose time is up. */
+  update(time) {
+    const dt = this.last == null ? 0 : Math.min(0.1, time - this.last);
+    this.last = time;
+    for (const f of this.flying) {
+      f.t += dt;
+      f.v.y -= 22 * dt;
+      f.copy.position.addScaledVector(f.v, dt);
+      f.copy.rotation.x += f.spin.x * dt;
+      f.copy.rotation.y += f.spin.y * dt;
+      f.copy.rotation.z += f.spin.z * dt;
+      if (f.t > FLIGHT) {
+        this.group.remove(f.copy);
+        for (const part of f.copy.children) if (part.material !== this.trees.trunk.material) part.material.dispose();
+      }
+    }
+    this.flying = this.flying.filter((f) => f.t <= FLIGHT);
+    const {trunk, canopy} = this.trees;
+    for (const d of this.down) {
+      if (time < d.back) continue;
+      trunk.setMatrixAt(d.tag.tree, d.mt);
+      canopy.setMatrixAt(d.tag.tree, d.mc);
+      trunk.instanceMatrix.needsUpdate = true;
+      canopy.instanceMatrix.needsUpdate = true;
+      d.tag.down = false;
+    }
+    this.down = this.down.filter((d) => d.tag.down);
+  }
 }
 
 /**
@@ -1071,9 +1227,21 @@ class SegmentGrid {
     this.insert([ax, az, bx, bz, 0], Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
   }
 
-  /** Adds a round obstacle. */
-  addPoint(x, z, r) {
-    this.insert([x, z, x, z, r], x - r, z - r, x + r, z + r);
+  /**
+   * Adds a round obstacle.
+   * @param {?Object=} tag What it is, for things that can be knocked down;
+   *     its down flag takes it out of the way.
+   */
+  addPoint(x, z, r, tag = null) {
+    this.insert([x, z, x, z, r, tag], x - r, z - r, x + r, z + r);
+  }
+
+  /** @return {!Array<!Array>} The walls and obstacles in the cell holding (x, z). */
+  near(x, z) {
+    const c = Math.floor((x - this.minX) / CELL);
+    const r = Math.floor((z - this.minZ) / CELL);
+    if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return [];
+    return this.cells[r * this.cols + c] || [];
   }
 
   insert(item, x0, z0, x1, z1) {
@@ -1113,7 +1281,8 @@ class SegmentGrid {
     const items = this.cells[r * this.cols + c];
     if (!items) return hit;
     let deepest = 0;
-    for (const [ax, az, bx, bz, pr] of items) {
+    for (const [ax, az, bx, bz, pr, tag] of items) {
+      if (tag?.down) continue;
       const dx = bx - ax;
       const dz = bz - az;
       const lenSq = dx * dx + dz * dz;

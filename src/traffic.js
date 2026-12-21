@@ -13,6 +13,8 @@ const KEEP_WITHIN = 260;
 const SPAWN_MIN = 60;
 const RADIUS = 0.6;
 const DOWN_TIME = 3.2;
+/** Seconds a rider sent flying by a kart in hype mode tumbles before rejoining traffic elsewhere. */
+const FLUNG_TIME = 2;
 const RIDEABLE = new Set(['footway', 'cycleway', 'path', 'pedestrian', 'service', 'residential', 'unclassified',
   'tertiary']);
 
@@ -89,14 +91,32 @@ export class Traffic {
    * @param {number} dt
    * @param {!Object} focus The player's kart.
    * @param {!Array<!Object>} karts
-   * @param {function(!Object, number, boolean)} onHit Called with a kart that hit a
-   *     rider, the impact speed, and whether the rider was on a scooter.
+   * @param {function(!Object, number, boolean, boolean)} onHit Called with a
+   *     kart that hit a rider, the impact speed, whether the rider was on a
+   *     scooter, and whether the kart, boosting, sent them flying.
    */
   update(dt, focus, karts, onHit) {
     if (!this.placed) this.scatter(focus.x, focus.z);
     for (const r of this.riders) {
       if (Math.hypot(r.x - focus.x, r.z - focus.z) > KEEP_WITHIN) {
         this.place(r, focus.x, focus.z, SPAWN_MIN);
+        continue;
+      }
+      if (r.flung) {
+        // Sent flying: tumbling up and away, then back in traffic elsewhere.
+        const f = r.flung;
+        f.t += dt;
+        f.vy -= 22 * dt;
+        r.x += f.vx * dt;
+        r.z += f.vz * dt;
+        f.y += f.vy * dt;
+        f.spin += f.turn * dt;
+        if (f.t > FLUNG_TIME) {
+          r.flung = null;
+          this.place(r, focus.x, focus.z, SPAWN_MIN);
+          continue;
+        }
+        this.draw(r);
         continue;
       }
       if (r.down > 0) {
@@ -111,13 +131,19 @@ export class Traffic {
         const dz = r.z - k.z;
         if (r.down > 0 || dx * dx + dz * dz > (RADIUS + 1.1) ** 2) continue;
         const speed = k.speed;
+        if (k.boosting) {
+          r.flung = {t: 0, y: 0, vx: k.vx * 0.9, vy: 12 + Math.random() * 5, vz: k.vz * 0.9, spin: 0,
+            turn: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 6)};
+          onHit(k, speed, r.scooter, true);
+          break;
+        }
         r.down = DOWN_TIME;
         r.fallHeading = Math.atan2(dz, dx);
         // Knocked a little way along the hit.
         const push = Math.min(3, speed * 0.12);
         r.x += Math.cos(r.fallHeading) * push;
         r.z += Math.sin(r.fallHeading) * push;
-        onHit(k, speed, r.scooter);
+        onHit(k, speed, r.scooter, false);
       }
       this.draw(r);
     }
@@ -180,12 +206,14 @@ export class Traffic {
     r.heading += turn * 0.25;
   }
 
-  /** Moves a rider's model, toppled over if it was hit. */
+  /** Moves a rider's model, toppled over if it was hit, tumbling if sent flying. */
   draw(r) {
     const m = r.mesh;
-    m.position.set(r.x, this.world.heightAt(r.x, r.z), r.z);
+    m.position.set(r.x, this.world.heightAt(r.x, r.z) + (r.flung?.y ?? 0), r.z);
     m.rotation.order = 'YXZ';
-    if (r.down > 0) {
+    if (r.flung) {
+      m.rotation.x = r.flung.spin;
+    } else if (r.down > 0) {
       m.rotation.y = -r.fallHeading;
       m.rotation.x = r.fall * Math.PI / 2 * 0.95;
     } else {

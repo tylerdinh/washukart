@@ -6,16 +6,18 @@
 import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
-import {isMuted, play, setEngine, setScreech, startAudio, toggleMute} from './audio.js';
+import {play, setEngine, setScreech, startAudio} from './audio.js';
 import {Course} from './course.js';
 import {clearPresses, consume, initInput, prefersTouch, readControls} from './input.js';
 import {ITEMS, Items} from './items.js';
-import {CHARACTERS, DRIFT_TIERS, Kart, HYPE_TIME, SPARK_COLORS} from './kart.js';
-import {duckMusic, playMusic, setMusicHype, setMusicTempo} from './music.js';
+import {CHARACTERS, HYPE_TIME, Kart} from './kart.js';
+import {duckMusic, musicPlaying, playMusic, resumeMusic, setMusicHype, setMusicTempo} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
-import {advanceProgress, buildTrack, formatTime, halfWidths, nearTrack, ordinal, shortcutsOf, standings} from './race.js';
+import {SKY_CIRCUIT, advanceProgress, buildTrack, fitProfile, formatTime, halfWidths, nearTrack, ordinal,
+  shortcutsOf, skyCircuitPoints, standings} from './race.js';
 import {Terrain} from './terrain.js';
+import {GRABS, GRADES} from './tricks.js';
 import {Traffic} from './traffic.js';
 import {buildSky, buildWorld} from './world.js';
 
@@ -33,8 +35,18 @@ const CPU_LANES = [-1.3, 1.3, -0.6, 0.6];
 const GRID_SLOTS = [3, 0, 1, 2, 4];
 /** In front of Brookings Hall, facing west through its arch. */
 const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
-// Named for the course, so a best time on an earlier layout doesn't carry over.
-const BEST_KEY = 'washukart.best.loop3';
+/**
+ * The courses: each one's name, and where its best time is kept, named for
+ * the layout so a best on an earlier one doesn't carry over.
+ */
+const TRACKS = [
+  {id: 'loop', name: 'Campus Loop', best: 'washukart.best.loop3', length: 'route-length', bestId: 'best',
+    preview: 'route-preview'},
+  {id: 'sky', name: 'Sky Circuit', best: 'washukart.best.sky1', length: 'sky-length', bestId: 'sky-best',
+    preview: 'sky-preview'},
+];
+/** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
+const SKY_ROOM = 20;
 
 const $ = (id) => document.getElementById(id);
 const canvas = /** @type {!HTMLCanvasElement} */ ($('scene'));
@@ -101,6 +113,23 @@ const state = {
   lastPlace: 0,
   /** @type {!Map<!Object, number>} When each racer was last robbed of hype. */
   robbed: new Map(),
+  /** @type {!Object<string, number>} How many times the player has done what each hint teaches. */
+  hints: loadHints(),
+  /** Whether hype mode was running last frame, and when it was last set off, to flare the meter. */
+  wasHyped: false,
+  ignitedAt: -Infinity,
+  /** Seconds left of the hype-mode hint. */
+  hypeHint: 0,
+  /** When the press that let sound start came, from performance.now(). */
+  unlockedAt: -Infinity,
+  /** The hint on screen, as HTML. */
+  hintShown: '',
+/** Real seconds of slow motion left. */
+  slowmo: 0,
+  /** How far round the chase camera has swung to show a trick, in radians. */
+  cameraSwing: 0,
+  /** How far the chase camera has moved in for a jump, 0 to 1. */
+  airCam: 0,
   /** @type {?{names: string, points: string, kind: string, time: number}} A landing or bail being called out. */
   trickCallout: null,
   /** The standings last frame, to spot overtakes. */
@@ -109,9 +138,41 @@ const state = {
   mapFit: null,
 };
 
-/** Chevrons on the drift-charge strip, and cells up the hype meter. */
-const CHEVRONS = 9;
+/** Where the hints the player has learned are remembered. */
+const HINTS_KEY = 'washukart.hints';
+/**
+ * Hints shown at the moment they're needed: how many times the player must
+ * do the thing before each stops showing, and its text for keys and for
+ * touch.
+ */
+const HINTS = {
+  air: {learned: 3, keys: 'Hold <kbd class="arrow">←</kbd>/<kbd class="arrow">→</kbd> spin, <kbd class="arrow">↓</kbd> flip, ' +
+    'dir + <kbd>Enter</kbd> grab, let go to land',
+    touch: 'Steer to spin, <b>Brake</b> to flip, <b>Drift</b> to grab, let go to land'},
+  hype: {learned: 2, keys: 'Hype mode! In the air tap <kbd class="arrow">↓</kbd><kbd class="arrow">↑</kbd> ' +
+    '<kbd>Enter</kbd> for a Bearsplosion',
+    touch: 'Hype mode! <b>Drift</b> in the air for signature tricks'},
+  charged: {learned: 2, keys: 'Hype meter full! <kbd>F</kbd> sets off hype mode', touch: 'Hype meter full! Tap <b>Hype</b>'},
+  drift: {learned: 3, keys: 'Hold <kbd>Enter</kbd> and steer to drift', touch: 'Hold <b>Drift</b> and steer to drift'},
+};
+/** Milliseconds within which a press still counts as the one that let sound start. */
+const UNLOCK_PRESS = 400;
+/** Seconds the hype-mode hint stays up. */
+const HYPE_HINT = 4;
+
+/** Cells up the hype meter. */
 const HYPE_CELLS = 16;
+/** Seconds the hype meter and the screen's edges flare as hype mode is set off. */
+const IGNITE = 0.6;
+/** Seconds of hype mode left when the meter starts blinking that it's running out. */
+const HYPE_ENDING = 1.5;
+/** Seconds a landing's grade stays stamped on screen, long enough to read after a big trick. */
+const GRADE_STAMP = 1.2;
+/** Real seconds of slow motion as a hype-mode trick starts, and how fast the game runs through it. */
+const SLOWMO = 0.5;
+const SLOWMO_SPEED = 0.45;
+/** How far round the camera swings, in radians, to show a hype-mode trick. */
+const CAMERA_SWING = 0.75;
 /** Seconds a landed or bailed jump stays called out. */
 const TRICK_CALLOUT = 1.3;
 /** Trick points as shown: a trick worth 1 shows as 100. */
@@ -129,6 +190,7 @@ function resize() {
   post.setSize(w, h);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  railHeight = $('progress')?.clientHeight || 0;
 }
 
 /** Loads the campus and builds the world, the karts and the race course. */
@@ -139,8 +201,8 @@ async function load() {
     fetch('src/terrain.json').then((r) => r.json()),
     fetch('src/route.json').then((r) => r.json()),
   ]);
-  // The start banner is lettered in the HUD face, so it must be loaded first.
-  await document.fonts.load('italic 72px "Russo One"').catch(() => {});
+  // The start banner is lettered in the logo's face, so it must be loaded first.
+  await document.fonts.load('80px "Mayro Kart Retro"').catch(() => {});
   state.route = buildTrack(route.points, route.step);
   state.route.clearance = route.clearance;
   state.route.shortcuts = shortcutsOf(state.route, route.shortcuts || []);
@@ -149,10 +211,20 @@ async function load() {
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear);
   state.world = world;
   scene.add(world.group);
-  state.course = new Course(state.route, world);
-  scene.add(state.course.group);
-  state.items = new Items(scene, world, state.route, state.course.itemRows);
-  state.items.group.visible = false;
+  const sky = buildTrack(skyCircuitPoints(), 2);
+  sky.clearance = new Array(sky.count).fill(SKY_ROOM);
+  const cut = SKY_CIRCUIT.cut;
+  sky.shortcuts = shortcutsOf(sky, [[cut.from, cut.to]]);
+  const courses = [new Course(state.route, world),
+    new Course(sky, world, {profile: fitProfile(SKY_CIRCUIT.profile, sky.count), cut})];
+  state.tracks = TRACKS.map((track, n) => {
+    const route = [state.route, sky][n];
+    const course = courses[n];
+    scene.add(course.group);
+    const items = new Items(scene, world, route, course.itemRows);
+    items.group.visible = false;
+    return {...track, route, course, items};
+  });
   state.traffic = new Traffic(scene, world, campus.ways);
 
   state.racers = CHARACTERS.map((character, i) => {
@@ -167,20 +239,64 @@ async function load() {
   state.racers.slice(1).forEach((r, i) => {
     r.driver = new Driver(r, state.route, CPU_SKILL[i], CPU_LANES[i]);
   });
+  warmShaders();
+  selectTrack(state.tracks[0]);
   placeAtSpawn();
-  fitRouteMap();
   drawPreviews();
   buildMeters();
   document.body.classList.add('ready');
+  // The title theme plays from the start, if the browser allows sound
+  // before a click or key press; if not, the first one starts it.
+  startAudio();
+  playMusic('title');
   $('press').textContent = prefersTouch() ? 'Tap to start' : 'Press Enter';
-  $('attribution').textContent = `Map ${campus.attribution}. ${terrain.attribution}.`;
+  $('about-map').textContent = campus.attribution;
+  $('about-terrain').textContent = terrain.attribution.replace(/^Elevation: /, '');
   showBest();
-  showSound();
+}
+
+/**
+ * Compiles the shaders of everything in the scene, hidden things too, so
+ * nothing that first shows mid-race, like boost flames as hype mode sets
+ * off, stalls a frame while the GPU compiles it.
+ */
+function warmShaders() {
+  const hidden = [];
+  scene.traverse((o) => {
+    if (!o.visible) {
+      hidden.push(o);
+      o.visible = true;
+    }
+  });
+  // Shaders differ by what they draw to: compile them for the post pass's target, where the scene is drawn.
+  renderer.setRenderTarget(post.sceneTarget);
+  renderer.compile(scene, camera);
+  renderer.setRenderTarget(null);
+  for (const o of hidden) o.visible = false;
 }
 
 /** Fits the whole race route into the minimap canvas, with a margin. */
 function fitRouteMap() {
-  const t = state.route;
+  state.mapFit = mapFit(state.route);
+}
+
+/**
+ * Races on a course from now on: its route, course and items, with the CPU
+ * drivers following it and the minimap fitted to it.
+ * @param {!Object} track One of state.tracks.
+ */
+function selectTrack(track) {
+  for (const other of state.tracks) {
+    other.course.show(false);
+    other.items.group.visible = false;
+  }
+  Object.assign(state, {track, route: track.route, course: track.course, items: track.items, autopilot: null});
+  for (const r of state.racers) if (r.driver) r.driver.track = track.route;
+  fitRouteMap();
+}
+
+/** @return {{scale: number, ox: number, oz: number}} How to fit a route into the minimap. */
+function mapFit(t) {
   let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < t.count; i++) {
     x0 = Math.min(x0, t.x[i]);
@@ -190,20 +306,22 @@ function fitRouteMap() {
   }
   const size = $('minimap').width;
   const scale = (size - 24) / Math.max(x1 - x0, z1 - z0);
-  state.mapFit = {scale, ox: (size - (x1 - x0) * scale) / 2 - x0 * scale, oz: (size - (z1 - z0) * scale) / 2 - z0 * scale};
+  return {scale, ox: (size - (x1 - x0) * scale) / 2 - x0 * scale, oz: (size - (z1 - z0) * scale) / 2 - z0 * scale};
 }
 
 /** Draws the menu's course outline and campus snapshot. */
 function drawPreviews() {
-  const t = state.route;
-  const f = state.mapFit;
-  const k = 200 / $('minimap').width;
-  let d = '';
-  for (let i = 0; i < t.count; i += 2) {
-    d += `${i ? 'L' : 'M'}${((t.x[i] * f.scale + f.ox) * k).toFixed(1)},${((t.z[i] * f.scale + f.oz) * k).toFixed(1)} `;
+  for (const track of state.tracks) {
+    const t = track.route;
+    const f = mapFit(t);
+    const k = 200 / $('minimap').width;
+    let d = '';
+    for (let i = 0; i < t.count; i += 2) {
+      d += `${i ? 'L' : 'M'}${((t.x[i] * f.scale + f.ox) * k).toFixed(1)},${((t.z[i] * f.scale + f.oz) * k).toFixed(1)} `;
+    }
+    $(track.preview).querySelector('path').setAttribute('d', `${d}Z`);
+    $(track.length).textContent = `${(t.length / 1000).toFixed(1)} km, ${LAPS} laps`;
   }
-  $('route-preview').querySelector('path').setAttribute('d', `${d}Z`);
-  $('route-length').textContent = `${(t.length / 1000).toFixed(1)} km, ${LAPS} laps`;
   const c = /** @type {!HTMLCanvasElement} */ ($('campus-preview'));
   const g = c.getContext('2d');
   const ground = state.world.ground;
@@ -213,13 +331,11 @@ function drawPreviews() {
   g.drawImage(ground, (-600 - minX) * s, (-460 - minZ) * s, 1100 * s, 635 * s, 0, 0, c.width, c.height);
 }
 
-/** Builds the race-progress markers, the drift-charge chevrons and the hype meter. */
+/** Builds the race-progress markers and the hype meter. */
 function buildMeters() {
   $('progress').innerHTML = state.racers.map((r) =>
     `<i class="${r.isPlayer ? 'you' : ''}" style="--c:${r.kart.character.kart}"></i>`).join('');
-  $('charge').innerHTML = '<i></i>'.repeat(CHEVRONS);
-  $('hype').querySelector('.cells').innerHTML = '<i></i>'.repeat(HYPE_CELLS);
-  $('hype').querySelector('.word').innerHTML = [...'HYPE'].map((c) => `<i>${c}</i>`).join('');
+  $('hype').querySelector('.cells').innerHTML = Array.from({length: HYPE_CELLS}, (_, n) => `<i style="--n:${n}"></i>`).join('');
 }
 
 /** Puts the player in front of Brookings for free driving. */
@@ -245,6 +361,14 @@ function enter(mode) {
   clearPresses();
 }
 
+/**
+ * @return {boolean} Whether a race on a course in the sky is under way:
+ *     the campus's riders keep to the ground and stay out of it.
+ */
+function inSky() {
+  return state.mode !== 'free' && Boolean(state.track?.course?.sky);
+}
+
 /** Starts free driving. */
 function startFree() {
   enter('free');
@@ -253,19 +377,26 @@ function startFree() {
   state.items.group.visible = false;
   state.player.item = null;
   placeAtSpawn();
+  state.traffic.setVisible(true);
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
   playMusic('free');
   track('start/free');
 }
 
-/** Lines everyone up behind the start and counts down. */
-function startRace() {
+/**
+ * Lines everyone up behind the start and counts down.
+ * @param {!Object=} course One of state.tracks; the last one raced by default.
+ */
+function startRace(course = state.track) {
   enter('countdown');
+  selectTrack(course);
+  // Out first, so karts on a course in the sky settle onto its deck.
+  state.course.show(true);
   const t = state.route;
   state.racers.forEach((r, i) => {
     const slot = GRID_SLOTS[i];
     const index = t.count - 4 - Math.floor(slot / 2) * 4;
-    const side = slot % 2 ? 1.8 : -1.8;
+    const side = slot % 2 ? 2.1 : -2.1;
     const x = t.x[index] - t.tz[index] * side;
     const z = t.z[index] + t.tx[index] * side;
     r.kart.reset(x, z, Math.atan2(t.tz[index], t.tx[index]));
@@ -274,9 +405,9 @@ function startRace() {
     Object.assign(r, {progress: {index, lap: -1}, item: null, finishTime: null, offCourse: 0});
     if (r.driver) r.driver.stuckTime = 0;
   });
-  state.course.show(true);
   state.items.group.visible = true;
   state.items.reset();
+  state.traffic.setVisible(!inSky());
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
   state.raceTime = 0;
   state.countdown = COUNTDOWN + 0.6;
@@ -315,25 +446,56 @@ function toMenu() {
   duckMusic(false);
   playMusic('menu');
   state.mode = 'menu';
-  for (const id of ['title', 'hud', 'results', 'pause']) $(id).hidden = true;
+  for (const id of ['hud', 'results', 'pause']) $(id).hidden = true;
+  // The title stays up behind the menu, its logo gliding into the corner.
+  dockLogo(true);
   $('menu').hidden = false;
   document.body.classList.remove('racing');
   showBest();
   clearPresses();
 }
 
+/** @return {boolean} Whether a press just now was the one that let sound start. */
+function justUnlocked() {
+  return performance.now() - state.unlockedAt < UNLOCK_PRESS;
+}
+
 /** Goes back to the title screen. */
 function toTitle() {
   state.mode = 'title';
+  playMusic('title');
   $('menu').hidden = true;
-  $('title').hidden = false;
+  dockLogo(false);
   clearPresses();
+}
+
+/**
+ * Shows the title screen, its logo docked in the corner for the menus or
+ * centered for the title, gliding from wherever it was.
+ * @param {boolean} docked
+ */
+function dockLogo(docked) {
+  const title = $('title');
+  const logo = title.querySelector('.logo');
+  const first = logo.getBoundingClientRect();
+  title.hidden = false;
+  title.classList.toggle('docked', docked);
+  const last = logo.getBoundingClientRect();
+  // Coming back from a race the title was hidden, so there's nothing to glide from.
+  if (!first.width || !last.width) return;
+  logo.animate([
+    {transformOrigin: 'top left', transform: `translate(${first.left - last.left}px, ${first.top - last.top}px) ` +
+      `scale(${first.width / last.width})`},
+    {transformOrigin: 'top left', transform: 'none'},
+  ], {duration: 600, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'});
 }
 
 /** Shows the best race time on the menu. */
 function showBest() {
-  const best = Number(localStorage.getItem(BEST_KEY));
-  $('best').textContent = best ? ledTime(best) : '--:--.--';
+  for (const track of state.tracks || []) {
+    const best = Number(localStorage.getItem(track.best));
+    $(track.bestId).textContent = best ? ledTime(best) : '--:--.--';
+  }
 }
 
 /**
@@ -374,7 +536,10 @@ function step(controls) {
   }
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) {
-      if (active[i].kart.collideWith(active[j].kart) && racing) shove(active[i], active[j]);
+      if (active[i].kart.collideWith(active[j].kart) && racing) {
+        ram(active[i], active[j]);
+        shove(active[i], active[j]);
+      }
     }
   }
   if (racing) {
@@ -385,18 +550,30 @@ function step(controls) {
       if (r.progress.lap >= LAPS && r.finishTime == null) finish(r);
     }
     state.course.update(STEP, active);
-    state.items.update(STEP, order, (event, r) => {
-      if (!r.isPlayer) return;
-      if (event === 'pickup') {
-        state.roulette = ROULETTE;
-      } else {
-        play(event);
-        state.shake = Math.max(state.shake, 0.5);
-        ticker('Spun out', true);
+    for (const r of active) {
+      // Fell off the Skyway: back up on it, past the gap if it fell through one.
+      const k = r.kart;
+      const back = state.course.skyway.fallAt(k.x, k.z);
+      if (back == null || !k.grounded || k.y > state.world.groundAt(k.x, k.z) + 0.5) continue;
+      r.progress.index = back;
+      respawn(r);
+      if (r.isPlayer) {
+        play('bail');
+        ticker('Fell off the Skyway', true);
       }
-    });
+    }
+    state.items.update(STEP, order, itemEvent);
   }
-  state.traffic.update(STEP, state.player.kart, active.map((r) => r.kart), (kart, speed, scooter) => {
+  const karts = active.map((r) => r.kart);
+  if (!inSky()) state.traffic.update(STEP, state.player.kart, karts, (kart, speed, scooter, flung) => {
+    if (flung) {
+      if (kart === state.player.kart) {
+        play('smash');
+        state.shake = Math.max(state.shake, 0.3);
+        ticker(scooter ? 'Scooter sent flying' : 'E-bike sent flying');
+      }
+      return;
+    }
     if (speed > 12) kart.spinOut();
     else {
       kart.vx *= 0.5;
@@ -443,8 +620,24 @@ function shove(a, b) {
   }
 }
 
-/** The color tricks are called out in. */
-const TRICK_COLOR = '#7ef0ff';
+/**
+ * A kart in hype mode rams a rival out of its way: popped into the air and
+ * spun out.
+ * @param {!Racer} a
+ * @param {!Racer} b
+ */
+function ram(a, b) {
+  const [hitter, victim] = a.kart.hyped && !b.kart.hyped ? [a, b] : b.kart.hyped && !a.kart.hyped ? [b, a] : [];
+  if (!hitter || victim.kart.spinTime > 0) return;
+  victim.kart.spinOut();
+  victim.kart.vy = 7;
+  victim.kart.grounded = false;
+  if (hitter.isPlayer) {
+    play('smash');
+    ticker(`Rammed ${victim.kart.character.short}`);
+  }
+}
+
 
 /** Reacts to what the player's kart did this step: sounds, callouts and camera shake. */
 function playerEvents(events) {
@@ -463,30 +656,52 @@ function playerEvents(events) {
       sparkle(state.player.kart);
     } else if (e === 'trickstart') {
       play('trick');
+      if (k.air.grab && GRABS[k.air.grab.key].signature) {
+        state.slowmo = SLOWMO;
+        state.shake = Math.max(state.shake, 0.3);
+      }
     } else if (e === 'trick') {
+      learn('air');
       play('landed');
       state.trickCallout = {names: k.landed.join(' + '), points: formatPoints(k.landedPoints), kind: 'landed',
         time: TRICK_CALLOUT};
+      if (k.landedGrade) {
+        // The grade slams on; the top ones shake the screen and burst.
+        flash(`${GRADES[k.landedGrade - 1][1]}!`, GRADE_STAMP, k.landedGrade);
+        if (k.landedGrade >= 3) {
+          state.shake = Math.max(state.shake, 0.25 * k.landedGrade);
+          sparkle(k);
+          play('hype');
+        }
+      }
     } else if (e === 'bail') {
       play('bail');
       state.shake = Math.max(state.shake, 0.5);
       state.trickCallout = {names: k.landed.join(' + '), points: 'Bailed', kind: 'bailed', time: TRICK_CALLOUT};
     } else if (e === 'grind') {
       play('grind');
-      pill('Rail grind', TRICK_COLOR);
     } else if (e === 'smash') {
       play('smash');
       state.shake = Math.max(state.shake, 0.6);
-      pill('Smashed through');
+    } else if (e === 'cart') {
+      play('bail');
+      ticker('Hit the golf cart', true);
+    } else if (e === 'spring') {
+      play('hop');
+    } else if (e === 'hoop') {
+      play('landed');
+    } else if (e === 'charged') {
+      play('landed');
     } else if (e === 'hype') {
+      if (!learned('hype')) state.hypeHint = HYPE_HINT;
+      learn('hype');
+      learn('charged');
       play('hype');
       state.shake = Math.max(state.shake, 0.7);
       flash('Hype!', 1.2);
       sparkle(k);
     } else if (e.startsWith('turbo')) {
-      const tier = Number(e.slice(5));
-      const name = ['Drift boost', 'Big drift boost', 'Max drift boost'][tier - 1];
-      pill(k.chain > 1 ? `${name}  ×${k.chain}` : name, SPARK_COLORS[tier - 1]);
+      learn('drift');
     } else if (e === 'spin') {
       state.shake = Math.max(state.shake, 0.4);
     }
@@ -500,17 +715,6 @@ function completeLap() {
   state.laps.push(time);
   play('lap');
   ticker(`Lap ${state.laps.length}  ${formatTime(time)}`);
-}
-
-/**
- * Calls out what just earned the player something.
- * @param {string} text
- * @param {string=} color The boost's color; gold by default.
- */
-function pill(text, color = '#ffd43b') {
-  const el = $('pill');
-  el.style.setProperty('--boost', color);
-  restart(el, text);
 }
 
 /**
@@ -529,7 +733,9 @@ function ticker(text, bad = false) {
  * a span of its own, which is what takes a gradient fill.
  */
 function restart(el, text) {
-  el.replaceChildren(Object.assign(document.createElement('span'), {textContent: text}));
+  const span = Object.assign(document.createElement('span'), {textContent: text});
+  span.dataset.text = text;
+  el.replaceChildren(span);
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
@@ -547,8 +753,8 @@ function sparkle(k) {
 }
 
 /**
- * Moves the highlight in whichever menu is open with the arrow keys, and
- * picks the highlighted entry with Enter.
+ * Moves the highlight in whichever menu is open with the arrow keys, picks
+ * the highlighted entry with Enter, and goes back with Shift.
  */
 function navigateMenu() {
   const open = ['menu', 'results', 'pause'].map($).find((el) => !el.hidden);
@@ -564,6 +770,12 @@ function navigateMenu() {
   if (consume('confirm')) {
     const chosen = buttons.find((b) => b.classList.contains('selected'));
     if (chosen && document.body.classList.contains('ready')) chosen.click();
+  }
+  // Shift, the item key, is the back button on every menu.
+  if (consume('item')) {
+    if (open.id === 'menu') toTitle();
+    else if (open.id === 'pause') togglePause();
+    else toMenu();
   }
 }
 
@@ -586,19 +798,57 @@ function finish(r) {
   playMusic(place <= 3 ? 'won' : 'lost');
   flash(place === 1 ? 'You win!' : 'Finish', 3);
   ticker(`${ordinal(place)} place in ${formatTime(r.finishTime)}`);
-  const best = Number(localStorage.getItem(BEST_KEY));
-  if (!best || r.finishTime < best) localStorage.setItem(BEST_KEY, String(r.finishTime));
+  const best = Number(localStorage.getItem(state.track.best));
+  if (!best || r.finishTime < best) localStorage.setItem(state.track.best, String(r.finishTime));
   track(`race-finish/${place}`);
   setTimeout(showResults, 2600);
 }
 
+/**
+ * Reacts to an item's doings, for the player: a pickup spins the roulette,
+ * a hit spins the kart out, and a towed couch taking a hit is a save.
+ * @param {string} event 'pickup', 'hit' or 'blocked'.
+ * @param {!Object} r The racer it happened to.
+ */
+function itemEvent(event, r) {
+  if (!r.isPlayer) return;
+  if (event === 'pickup') {
+    state.roulette = ROULETTE;
+  } else if (event === 'blocked') {
+    play('bump');
+    ticker('The couch took the hit');
+  } else {
+    play('hit');
+    state.shake = Math.max(state.shake, 0.5);
+    ticker('Spun out', true);
+  }
+}
+
+/** What the player is told on using each item. */
+const ITEM_USED = {boba: 'Whispers Boba', bucks: 'Bear Bucks spent', leg: 'Turkey leg thrown',
+  bunny: 'Bronze Bunny hopping after them', lemonade: 'Lemonade spilled', couch: 'WILD Couch in tow',
+  roar: "Forest's Roar!", torch: 'Olympic Torch lit'};
+
 /** Uses a racer's item. */
 function useItem(r) {
-  const item = state.items.use(r);
-  if (item && item !== 'espresso') r.kart.gesture('release', 0.35);
-  // An espresso's boost sounds through the kart's own boost event.
-  if (item && item !== 'espresso' && r.isPlayer) play('throw');
-  if (item && r.isPlayer) ticker({espresso: 'Espresso', tray: 'Tray thrown', spill: 'Soda spilled'}[item]);
+  const item = state.items.use(r, standings(state.racers, state.route), itemEvent);
+  if (!item) return;
+  // Boosts sound through the kart's own boost event.
+  if (['leg', 'bunny', 'lemonade'].includes(item)) {
+    r.kart.gesture('release', 0.35);
+    if (r.isPlayer) play('throw');
+  } else if (item === 'roar') {
+    r.kart.gesture('pump', 0.8);
+    if (r.isPlayer) {
+      play('hype');
+      state.shake = Math.max(state.shake, 0.6);
+    }
+  } else if (item === 'torch') {
+    r.kart.gesture('pump', 3);
+  } else if (item === 'couch' && r.isPlayer) {
+    play('pickup');
+  }
+  if (r.isPlayer) ticker(ITEM_USED[item]);
 }
 
 /** Shows the results card, and keeps it current as CPU racers finish. */
@@ -619,7 +869,7 @@ function renderResults() {
     return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}${rival}</span>${time}</li>`;
   });
   $('results-list').innerHTML = rows.join('');
-  const best = Number(localStorage.getItem(BEST_KEY));
+  const best = Number(localStorage.getItem(state.track.best));
   $('results-best').textContent = best ? `Your best: ${formatTime(best)}` : '';
 }
 
@@ -632,12 +882,19 @@ function ledTime(t) {
   return formatTime(t).padStart(8, '0');
 }
 
+/** @return {boolean} Whether a landing's grade is still stamped on screen. */
+function stamped() {
+  return state.messageTimer > 0 && $('message').dataset.grade !== '0';
+}
+
 /**
  * Shows a big message in the middle of the screen.
  * @param {string} text
  * @param {number=} seconds
+ * @param {number=} grade A trick grade, 1 to 6, which styles the message: the higher, the louder.
  */
-function flash(text, seconds = 1.4) {
+function flash(text, seconds = 1.4, grade = 0) {
+  $('message').dataset.grade = String(grade);
   restart($('message'), text);
   state.messageTimer = seconds;
 }
@@ -655,10 +912,16 @@ function placeCamera(blend, dt = 0) {
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
   const lag = k.drifting ? 9 : 8;
   state.cameraYaw += blend === 1 ? turn : turn * Math.min(1, dt * lag);
-  const yaw = state.cameraYaw;
-  // Pull back and up in the air, so a trick shows whole.
-  const air = k.launched ? 1 : 0;
-  let back = 7.2 + Math.min(k.speed, 36) * 0.035 + (k.boosting ? 0.6 : 0) + air * 2;
+  // For a hype-mode trick the camera swings round to the side to show it.
+  const showing = k.launched && k.air.grab && GRABS[k.air.grab.key].signature;
+  state.cameraSwing += ((showing ? CAMERA_SWING : 0) - state.cameraSwing) * Math.min(1, dt * 3);
+  const yaw = state.cameraYaw + state.cameraSwing;
+  // In the air, close in above the kart and keep up with it, so a trick
+  // fills the view.
+  state.airCam += ((k.launched ? 1 : 0) - state.airCam) * Math.min(1, dt * 4);
+  const air = state.airCam;
+  blend = 1 - (1 - blend) ** (1 + air * 2);
+  let back = (8.2 + Math.min(k.speed, 42) * 0.035 + (k.boosting ? 0.6 : 0)) * (1 - air * 0.3);
   // Pull in short of any wall behind the kart, so the camera never ends up
   // inside a building.
   for (let d = 1; d <= back; d += 0.5) {
@@ -673,7 +936,7 @@ function placeCamera(blend, dt = 0) {
   const floor = state.world.heightAt(cx, cz) + 1.2;
   camera.position.x += (cx - camera.position.x) * blend;
   camera.position.z += (cz - camera.position.z) * blend;
-  camera.position.y += (Math.max(k.y + 3.9 + air, floor) - camera.position.y) * blend;
+  camera.position.y += (Math.max(k.y + 3.9 + air * 1.4, floor) - camera.position.y) * blend;
   state.shake = Math.max(0, state.shake - dt * 2.2);
   const jolt = state.shake * state.shake;
   // Look ahead along the camera's own heading, so a drifting kart stays
@@ -683,7 +946,7 @@ function placeCamera(blend, dt = 0) {
   // In portrait, widen the view so the road ahead still fits side to side.
   const base = camera.aspect >= 1 ? 66 :
     Math.min(100, 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(70) / 2) / camera.aspect) * 180 / Math.PI);
-  const fov = base + (k.boosting ? 8 : 0) + Math.min(k.speed, 36) * 0.12;
+  const fov = base + ((k.boosting ? 8 : 0) + Math.min(k.speed, 36) * 0.12) * (1 - air * 0.6);
   camera.fov += (fov - camera.fov) * Math.min(1, blend * 2);
   camera.updateProjectionMatrix();
 }
@@ -699,39 +962,23 @@ function drawReadout() {
   if (state.mode !== 'free') $('time-total').textContent = formatTime(r.finishTime ?? state.raceTime);
 }
 
-/**
- * Lights chevrons up the charge rail: climbing through the tier colors while
- * a drift charges, and draining while the boost it earned runs.
- */
-function drawCharge() {
-  const k = state.player.kart;
-  let lit = 0;
-  let color = SPARK_COLORS[0];
-  if (k.drifting) {
-    lit = Math.min(CHEVRONS, Math.floor(k.driftTime / DRIFT_TIERS[2] * CHEVRONS));
-    color = SPARK_COLORS[Math.max(0, k.driftTier - 1)];
-  } else if (k.boosting) {
-    lit = Math.ceil(Math.min(1, k.boostTime / 1.5) * CHEVRONS);
-    color = '#ffb13b';
-  }
-  [...$('charge').children].forEach((c, i) => {
-    c.classList.toggle('on', i < lit);
-    c.style.setProperty('--c', color);
-  });
-}
-
-/**
- * Lights cells up the hype meter and the letters above it a quarter at a
- * time, and drains them while hype mode runs.
- */
+/** Lights cells up the hype meter, and drains them while hype mode runs. */
 function drawHype() {
   const k = state.player.kart;
   const el = $('hype');
   const fill = k.hyped ? Math.min(1, k.hypeTime / HYPE_TIME) : k.hype;
   const lit = Math.round(fill * HYPE_CELLS);
   [...el.querySelector('.cells').children].forEach((c, i) => c.classList.toggle('on', i < lit));
-  [...el.querySelector('.word').children].forEach((c, i) => c.classList.toggle('on', k.hyped || fill >= (i + 1) / 4));
   el.classList.toggle('full', k.hyped);
+  // Set off, the meter and the screen's edges flare for a moment; near the end of hype mode the meter blinks.
+  if (k.hyped && !state.wasHyped) state.ignitedAt = state.time;
+  state.wasHyped = k.hyped;
+  const igniting = k.hyped && state.time - state.ignitedAt < IGNITE;
+  el.classList.toggle('ignite', igniting);
+  el.classList.toggle('ending', k.hyped && k.hypeTime < HYPE_ENDING);
+  document.body.classList.toggle('hype-ignite', igniting);
+  // Full and waiting to be set off: the meter, and the screen's edges, pulse in rainbow.
+  document.body.classList.toggle('hype-ready', k.charged && state.mode !== 'results');
 }
 
 /** @return {string} Trick points as shown, rounded to tens with thousands separators. */
@@ -769,14 +1016,63 @@ function drawTricks(dt) {
   }
 }
 
+/** @return {!Object<string, number>} The hints learned on earlier visits. */
+function loadHints() {
+  try {
+    return JSON.parse(localStorage.getItem(HINTS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** @return {boolean} Whether the player has done what a hint teaches often enough. */
+function learned(name) {
+  return (state.hints[name] || 0) >= HINTS[name].learned;
+}
+
+/** Counts the player doing what a hint teaches. */
+function learn(name) {
+  if (learned(name)) return;
+  state.hints[name] = (state.hints[name] || 0) + 1;
+  localStorage.setItem(HINTS_KEY, JSON.stringify(state.hints));
+}
+
+/**
+ * Shows the hint for the moment, if the player hasn't learned it: tricks
+ * in the air, signature tricks as hype mode starts, boosting with hype in
+ * the meter, and drifting at the start of a race.
+ */
+function drawHint(dt) {
+  const k = state.player.kart;
+  state.hypeHint = Math.max(0, state.hypeHint - dt);
+  let name = null;
+  if (state.mode === 'race' || state.mode === 'free') {
+    if (k.launched && !learned('air')) name = 'air';
+    else if (state.hypeHint > 0) name = 'hype';
+    else if (k.charged && !learned('charged')) name = 'charged';
+    else if (state.mode === 'race' && state.raceTime < 10 && !learned('drift')) name = 'drift';
+  }
+  const html = name ? HINTS[name][document.body.classList.contains('touch') ? 'touch' : 'keys'] : '';
+  if (html !== state.hintShown) {
+    state.hintShown = html;
+    $('hint').innerHTML = html;
+  }
+}
+
+/** The progress rail's height in pixels, read when the window resizes rather than every frame. */
+let railHeight = 0;
+
 /** Moves each racer's marker up the progress rail. */
 function drawProgress() {
   const total = state.route.length * LAPS;
   const markers = $('progress').children;
+  // Hidden on the title screen, the rail measures nothing until a race first shows it.
+  if (!railHeight) railHeight = $('progress').clientHeight;
   state.racers.forEach((r, i) => {
     const done = r.finishTime != null ? 1 :
       Math.min(1, Math.max(0, (r.progress.lap * state.route.count + r.progress.index) * state.route.step / total));
-    markers[i].style.bottom = `${(done * 100).toFixed(2)}%`;
+    // Moved by transform rather than bottom, so the rail never relayouts the page.
+    markers[i].style.transform = `translateY(calc(50% - ${(done * railHeight).toFixed(1)}px))`;
   });
 }
 
@@ -802,10 +1098,10 @@ function drawItem(dt) {
     }
     return;
   }
-  const shown = r.item || '';
+  const shown = r.item ? `${r.item}${r.uses}` : '';
   if (box.dataset.shown === shown && !box.classList.contains('spinning')) return;
   box.dataset.shown = shown;
-  name.textContent = r.item ? ITEMS[r.item].name : '';
+  name.textContent = !r.item ? '' : r.uses > 1 ? `${ITEMS[r.item].name} ×${r.uses}` : ITEMS[r.item].name;
   box.className = `item race-only${r.item ? '' : ' empty'}`;
 }
 
@@ -887,7 +1183,6 @@ function updateHud(dt) {
   const r = state.player;
   const k = r.kart;
   drawReadout();
-  drawCharge();
   drawHype();
   drawTricks(dt);
   state.placeTimer -= dt;
@@ -903,8 +1198,10 @@ function updateHud(dt) {
     $('lap-value').textContent = `${lap}/${LAPS}`;
     if (state.mode === 'race' && lap > state.lastLap) {
       if (lap === LAPS && state.lastLap) {
-        flash('Final lap', 1.8);
-        setMusicTempo(1.06);
+        // A grade still stamped on screen keeps its moment; the news goes in the ticker instead.
+        if (stamped()) ticker('Final lap');
+        else flash('Final lap', 1.8);
+        setMusicTempo(1.15);
       }
       state.lastLap = lap;
     }
@@ -937,6 +1234,7 @@ function updateHud(dt) {
     $('wrong-way').hidden = state.wrongWay < 0.7;
     if (state.mode === 'results') renderResults();
   }
+  drawHint(dt);
   state.messageTimer -= dt;
   if (state.messageTimer <= 0) $('message').classList.remove('show');
   drawMinimap();
@@ -968,12 +1266,12 @@ function countDown(dt) {
   setTimeout(() => (lights.className = 'lights'), 900);
   flash('Go!', 0.9);
   play('go');
-  playMusic('race');
+  playMusic(state.track.id === 'sky' ? 'sky' : 'race');
   const k = state.player.kart;
   if (state.gasAt != null && state.gasAt <= ROCKET_WINDOW) {
     k.boost(1.2);
     play('rocket');
-    pill('Rocket start');
+    ticker('Rocket start');
   } else if (state.gasAt != null && state.gasAt > COUNTDOWN - 0.5) {
     k.stall(0.9);
     play('stall');
@@ -997,7 +1295,6 @@ function frame(now) {
     if (state.mode === 'menu') toTitle();
     else togglePause();
   }
-  if (consume('mute')) flipSound();
 
   const driving = ['free', 'race', 'results'].includes(state.mode);
   if (state.mode === 'countdown' && countDown(dt)) state.mode = 'race';
@@ -1009,8 +1306,15 @@ function frame(now) {
     if (consume('item') && state.mode === 'race' && state.player.finishTime == null && state.roulette <= 0) {
       useItem(state.player);
     }
-    accumulator += dt;
+    // Slow motion for a moment as a hype-mode trick starts.
+    state.slowmo = Math.max(0, state.slowmo - dt);
+    accumulator += dt * (state.slowmo > 0 ? SLOWMO_SPEED : 1);
     const controls = readControls();
+    // F with the meter full sets hype mode off; a quick tap between frames
+    // still counts. Enter presses are for driving here, not for whatever
+    // menu comes next.
+    if (consume('hype')) controls.hype = true;
+    consume('confirm');
     while (accumulator >= STEP) {
       step(controls);
       state.time += STEP;
@@ -1019,14 +1323,16 @@ function frame(now) {
     }
   }
   if (state.mode === 'title' || state.mode === 'menu') {
-    // Idle on the menus: a slow sweep across Brookings's front lawn.
+    // Idle on the menus: a slow, high flight round the front of Brookings,
+    // above the trees on its lawn.
     const t = now / 1000;
-    const x = 470 + Math.sin(t * 0.07) * 25;
-    const z = -222 + Math.sin(t * 0.05) * 60;
-    camera.position.set(x, state.world.heightAt(x, z) + 4, z);
-    camera.lookAt(320, state.world.heightAt(320, -223) + 14, -223);
+    const a = Math.sin(t * 0.035) * 0.55;
+    const x = 320 + Math.cos(a) * 175;
+    const z = -223 + Math.sin(a) * 175;
+    camera.position.set(x, state.world.groundAt(x, z) + 30, z);
+    camera.lookAt(320, state.world.groundAt(320, -223) + 12, -223);
     if (state.mode === 'menu') navigateMenu();
-    else if (consume('confirm')) toMenu();
+    else if (consume('confirm') && !justUnlocked()) toMenu();
   } else {
     if (state.mode === 'paused' || state.mode === 'results') navigateMenu();
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
@@ -1054,41 +1360,42 @@ window.addEventListener('resize', resize);
 resize();
 initInput();
 document.body.classList.toggle('touch', prefersTouch());
+// The pause screen shows the controls and tricks too.
+for (const part of document.querySelector('.pane[data-pane=controls]').children) {
+  const copy = part.cloneNode(true);
+  for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
+  $('pause-keys').append(copy);
+}
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
 }
 // Browsers only allow sound after a tap or key press, and Safari ignores
 // some kinds, so every gesture tries to unlock it until it is running.
 const wake = () => {
+  // Browsers hold sound back until the first press. On the title, that
+  // press only starts the title theme; the next one goes on to the menu.
+  if (state.mode === 'title' && document.body.classList.contains('ready') && !musicPlaying()) {
+    state.unlockedAt = performance.now();
+  }
   startAudio();
-  if (state.mode === 'menu') playMusic('menu');
+  if (state.mode === 'title') playMusic('title');
+  else if (state.mode === 'menu') playMusic('menu');
+  resumeMusic();
 };
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
   window.addEventListener(type, wake, {capture: true, passive: true});
 }
-$('play-race').addEventListener('click', startRace);
+$('play-race').addEventListener('click', () => startRace(state.tracks[0]));
+$('play-sky').addEventListener('click', () => startRace(state.tracks[1]));
 $('play-free').addEventListener('click', startFree);
-$('again').addEventListener('click', startRace);
+$('again').addEventListener('click', () => startRace());
 $('results-free').addEventListener('click', startFree);
 $('results-menu').addEventListener('click', toMenu);
 $('resume').addEventListener('click', togglePause);
 $('restart').addEventListener('click', () => (state.resume === 'free' ? startFree() : startRace()));
 $('quit').addEventListener('click', toMenu);
 $('pause-button').addEventListener('click', togglePause);
-/** Shows the sound setting on the main and pause menus. */
-function showSound() {
-  const label = isMuted() ? 'Off' : 'On';
-  for (const id of ['sound-state', 'sound-detail', 'mute-state']) $(id).textContent = label;
-}
-
-/** Flips the sound and shows the new setting. */
-function flipSound() {
-  toggleMute();
-  showSound();
-}
-$('mute').addEventListener('click', flipSound);
-$('sound').addEventListener('click', flipSound);
-$('title').addEventListener('click', () => state.mode === 'title' && state.world && toMenu());
+$('title').addEventListener('click', () => state.mode === 'title' && state.world && !justUnlocked() && toMenu());
 load().catch((e) => {
   $('press').textContent = 'The campus failed to load. Refresh to try again.';
   throw e;

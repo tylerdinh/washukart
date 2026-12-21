@@ -10,19 +10,18 @@ const VOLUME = 0.55;
 /** Seconds to fade one track out and the next in. */
 const FADE = 0.6;
 
-/**
- * Which file plays for each part of the game. A list takes turns, one per
- * play.
- * @type {!Object<string, (string|!Array<string>)>}
- */
+/** @type {!Object<string, string>} Which file plays for each part of the game. */
 const TRACKS = {
+  title: 'karts',
   menu: 'choose-your-racer',
   free: 'ghost-trials',
-  race: ['highway-hustle', 'karts'],
+  race: 'highway-hustle',
+  sky: 'rainbow-way',
   won: 'you-won',
   lost: 'you-lost',
   results: 'race-results',
 };
+
 
 /** Tracks that play once, and what follows them. */
 const THEN = {won: 'results', lost: 'results'};
@@ -31,7 +30,6 @@ const THEN = {won: 'results', lost: 'results'};
 let playing = null;
 /** @type {?{audio: !HTMLAudioElement, gain: !GainNode}} */
 let current = null;
-let raceTurn = 0;
 let hype = false;
 /**
  * The chain every track plays into: a volume for ducking, then shelves that
@@ -68,13 +66,16 @@ function ensureChain() {
   band.Q.value = 0.6;
   const crowd = ctx.createGain();
   crowd.gain.value = 0;
-  // Swells, as a crowd's cheering comes in waves.
+  // Swells, as a crowd's cheering comes in waves. The swell scales the
+  // crowd's level rather than adding to it, so a silent crowd stays silent.
+  const waves = ctx.createGain();
+  waves.gain.value = 1;
   const swell = ctx.createOscillator();
   const depth = ctx.createGain();
   swell.frequency.value = 0.4;
-  depth.gain.value = 0.03;
-  swell.connect(depth).connect(crowd.gain);
-  src.connect(band).connect(crowd).connect(bus.destination);
+  depth.gain.value = 0.4;
+  swell.connect(depth).connect(waves.gain);
+  src.connect(band).connect(crowd).connect(waves).connect(bus.destination);
   src.start();
   swell.start();
   chain = {bus, out, low, high, crowd};
@@ -83,7 +84,8 @@ function ensureChain() {
 
 /**
  * Fades to a track, or to silence.
- * @param {?string} name menu, free, race, won, lost, results, or null.
+ * @param {?string} name title, menu, free, race (the Campus Loop), sky (the Sky Circuit), won, lost,
+ *     results, or null.
  */
 export function playMusic(name) {
   if (name === playing) return;
@@ -99,12 +101,11 @@ export function playMusic(name) {
     current = null;
   }
   if (!name) return;
-  let file = TRACKS[name];
-  if (Array.isArray(file)) file = file[raceTurn++ % file.length];
+  const file = TRACKS[name];
   const audio = new Audio(new URL(`./music/${file}.mp3`, import.meta.url).href);
   audio.loop = !THEN[name];
-  // Sped up for the final lap the arcade way, pitch and all.
-  audio.preservesPitch = false;
+  // Sped up for the final lap without going up in key.
+  audio.preservesPitch = true;
   const gain = ctx.createGain();
   gain.gain.value = 0;
   gain.gain.setTargetAtTime(1, ctx.currentTime, FADE / 4);
@@ -114,8 +115,21 @@ export function playMusic(name) {
   current = {audio, gain};
 }
 
+/** @return {boolean} Whether music is audibly playing: started, and not held back by the browser. */
+export function musicPlaying() {
+  return Boolean(current && !current.audio.paused && chain?.bus.ctx.state === 'running');
+}
+
 /**
- * Speeds the music up or back down, as for the final lap.
+ * Starts the track that should be playing if the browser held it back
+ * because nothing on the page had been clicked or pressed yet.
+ */
+export function resumeMusic() {
+  if (current?.audio.paused) current.audio.play().catch(() => {});
+}
+
+/**
+ * Speeds the music up, as for the final lap, or back down.
  * @param {number} multiplier
  */
 export function setMusicTempo(multiplier) {

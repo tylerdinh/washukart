@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {advanceProgress, buildTrack, standings} from '../src/race.js';
+import {SKYWAY, SKY_CIRCUIT, advanceProgress, buildTrack, elevation, fitProfile, profileLength, skyCircuitPoints,
+  standings} from '../src/race.js';
 
 // A 400 m square loop, sampled every 2 m, running clockwise from (0, 0).
 const track = buildTrack([[0, 0], [100, 0], [100, 100], [0, 100]], 2);
@@ -44,3 +45,38 @@ test('a shortcut across a corner carries progress to where it rejoins, lap and a
   }
   assert.deepEqual(p, {index: to, lap: 1});
 });
+
+test('neither sky road puts a wall in front of a kart, and the Sky Circuit meets itself', () => {
+  const loop = buildTrack(skyCircuitPoints(), 2);
+  const sky = fitProfile(SKY_CIRCUIT.profile, loop.count);
+  assert.equal(profileLength(sky), loop.count);
+  assert.equal(elevation(sky, loop.count - 1e-6).toFixed(3), elevation(sky, 0).toFixed(3));
+  const cut = SKY_CIRCUIT.cut;
+  const across = Math.hypot(loop.x[cut.to] - loop.x[cut.from], loop.z[cut.to] - loop.z[cut.from]);
+  const cutProfile = fitProfile(cut.profile, Math.round(across / loop.step));
+  for (const profile of [SKYWAY, sky, cutProfile]) climbsOnlyByRamps(profile);
+  // The cut meets the deck at the height of the deck at each end.
+  assert.ok(Math.abs(elevation(cutProfile, 0) - elevation(sky, cut.from)) < 0.1);
+  assert.ok(Math.abs(elevation(cutProfile, profileLength(cutProfile) - 1e-6) - elevation(sky, cut.to)) < 0.3);
+  assert.equal(elevation(SKYWAY, profileLength(SKYWAY) + 1), 0);
+});
+
+/** Walks a profile, failing on any step up, or a gap whose far side isn't below its lip. */
+function climbsOnlyByRamps(profile) {
+  const length = profileLength(profile);
+  const ds = 0.01;
+  let last = elevation(profile, 0);
+  let lip = 0;
+  for (let s = 0; s < length; s += ds) {
+    const h = elevation(profile, s);
+    if (h == null) {
+      if (last != null) lip = last;
+    } else if (last == null) {
+      assert.ok(h < lip - 1, `landing at ${s.toFixed(2)} is ${h.toFixed(2)}, lip was ${lip.toFixed(2)}`);
+    } else {
+      // At most a steep ramp's rise per 2 m sample; never a step up.
+      assert.ok(h - last <= 0.5 * 2 * ds + 1e-9, `step up at ${s.toFixed(2)}`);
+    }
+    last = h;
+  }
+}

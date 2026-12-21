@@ -45,57 +45,105 @@
   <canvas id="scene" aria-hidden="true"></canvas>
 
   <section class="title-screen" id="title">
-    <h1 class="logo"><span class="logo-top">WashU</span><span class="logo-main" data-text="KART"><span>KART</span></span><span class="logo-sub">Campus Grand Prix</span></h1>
+    <h1 class="logo"><span class="logo-top">WashU</span><span class="logo-main" data-text="KART"><span>KART</span></span></h1>
     <p class="press" id="press"><span class="loading"><i style="--i:0">N</i><i style="--i:1">o</i><i style="--i:2">w</i> <i style="--i:4">l</i><i style="--i:5">o</i><i style="--i:6">a</i><i style="--i:7">d</i><i style="--i:8">i</i><i style="--i:9">n</i><i style="--i:10">g</i></span></p>
-    <p class="fineprint">An unofficial student project, not affiliated with Washington University in St. Louis. <span id="attribution"></span></p>
   </section>
 
-  <section class="menu-screen" id="menu" hidden>
-    <div class="band" aria-hidden="true">WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART&emsp;WASHU KART</div>
+  <section class="menu-screen overlay" id="menu" hidden>
     <h2 class="heading"><span>Main Menu</span></h2>
     <nav class="menu-list" aria-label="Main menu">
-      <button id="play-race" data-pane="race">Race<small>Campus Loop, 3 laps against four rivals</small></button>
-      <button id="play-free" data-pane="free">Free Drive<small>The whole campus, no rules</small></button>
-      <button id="show-controls" data-pane="controls">Controls<small>Keyboard and touch</small></button>
-      <button id="sound" data-pane="sound">Sound<small id="sound-state">On</small></button>
+      <button id="play-race" data-pane="race">Campus Loop</button>
+      <button id="play-sky" data-pane="sky">Sky Circuit</button>
+      <button id="play-free" data-pane="free">Free Drive</button>
+      <button id="show-controls" data-pane="controls">Controls</button>
+      <button id="show-about" data-pane="about">About</button>
     </nav>
     <div class="preview">
       <div class="pane" data-pane="race">
         <div class="frame"><svg id="route-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
         <dl class="facts"><dt>Course</dt><dd>Campus Loop</dd><dt>Length</dt><dd id="route-length"></dd><dt>Start</dt><dd>Brookings Hall</dd><dt>Best</dt><dd class="led" id="best">--:--.--</dd></dl>
       </div>
+      <div class="pane" data-pane="sky" hidden>
+        <div class="frame"><svg id="sky-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
+        <dl class="facts"><dt>Course</dt><dd>Sky Circuit</dd><dt>Length</dt><dd id="sky-length"></dd><dt>Where</dt><dd>High over campus</dd><dt>Best</dt><dd class="led" id="sky-best">--:--.--</dd></dl>
+      </div>
       <div class="pane" data-pane="free" hidden>
         <div class="frame"><canvas id="campus-preview" width="520" height="300" aria-hidden="true"></canvas></div>
         <dl class="facts"><dt>Area</dt><dd>Danforth Campus and the South 40</dd><dt>Traffic</dt><dd>E-bikes and scooters on the paths</dd></dl>
       </div>
       <div class="pane" data-pane="controls" hidden>
-        <dl class="facts keys">
-          <dt>Drive</dt><dd>Arrow keys or WASD</dd>
-          <dt>Drift</dt><dd>Space to hop, steer as you land, hold for sparks, let go to boost</dd>
-          <dt>Tricks</dt><dd>Off a jump, hold a direction to spin, flip (down) or roll (down and a side); Space with a direction for a grab, held until you let go. Land square or bail</dd>
-          <dt>Boost</dt><dd>F or Q burns the hype meter. Fill it for hype mode: unlimited boost and signature tricks</dd>
-          <dt>Rocket start</dt><dd>Gas just as the third light comes on</dd>
-          <dt>Item</dt><dd>Shift or E</dd>
-          <dt>Back on course</dt><dd>R</dd>
-          <dt>Pause</dt><dd>Esc</dd>
-          <dt>Sound</dt><dd>M</dd>
-          <dt>Touch</dt><dd>The kart drives itself forward; steer, brake, drift, boost and use items with the buttons. Drift is the trick button in the air</dd>
-        </dl>
+        <div class="column">
+          <h3 class="keys-head">Keys</h3>
+          <dl class="keys" id="keys">
+            <dt>Drive</dt><dd><kbd class="arrow">↑</kbd><kbd class="arrow">↓</kbd><kbd class="arrow">←</kbd><kbd class="arrow">→</kbd><span class="plus">/</span><kbd>WASD</kbd></dd>
+            <dt>Drift</dt><dd>Hold <kbd>Enter</kbd> and steer</dd>
+            <dt>Hype</dt><dd><kbd>F</kbd> when full</dd>
+            <dt>Item</dt><dd><kbd>Shift</kbd></dd>
+            <dt>Reset</dt><dd><kbd>R</kbd></dd>
+            <dt>Pause</dt><dd><kbd>Esc</kbd></dd>
+            <dt class="keys-only">Hold</dt><dd class="keys-only">hold keys to keep tricking</dd>
+            <dt class="keys-only">A + B</dt><dd class="keys-only">press at the same time</dd>
+            <dt class="keys-only">A B</dt><dd class="keys-only">press one after another</dd>
+          </dl>
+          <p class="note touch-only">Touch: the kart drives itself, Drift is the trick button in the air, and Hype sets off hype mode when full. In hype mode, any trick is a signature one.</p>
+          <h3 class="keys-head">Tricks <small>spins and flips</small></h3>
+          <dl class="trick-list">
+            <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
+            <dt>Backflip</dt><dd><kbd class="arrow">↑</kbd></dd>
+            <dt>Barrel Roll</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Cork</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd></dd>
+            <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+          </dl>
+        </div>
+        <div class="column">
+          <h3 class="keys-head">Tricks <small>grabs</small></h3>
+          <dl class="trick-list">
+            <dt>Handstand</dt><dd><kbd>Enter</kbd></dd>
+            <dt>Superman</dt><dd><kbd class="arrow">←</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Can-Can</dt><dd><kbd class="arrow">→</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Lazy Boy</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Heel Clicker</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Nac-Nac</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">→</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Tweak</dt><dd>hold a grab long</dd>
+            <dt>Transfer</dt><dd><kbd>Enter</kbd> <kbd>Enter</kbd></dd>
+            <dt>Full</dt><dd>tricking at touchdown</dd>
+          </dl>
+          <h3 class="keys-head">Tricks <small>hype mode</small></h3>
+          <dl class="trick-list">
+            <dt>Ursa Major</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd></dd>
+            <dt>Bearsplosion</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd></dd>
+            <dt>Pandamonium</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">↓</kbd> <kbd>Enter</kbd></dd>
+            <dt>Bearnado</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd>Enter</kbd></dd>
+            <dt>Polar Star</dt><dd><kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
+            <dt>Bearly Hanging</dt><dd><kbd class="arrow">→</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+            <dt>Unbearable</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+          </dl>
+        </div>
       </div>
-      <div class="pane" data-pane="sound" hidden>
-        <dl class="facts"><dt>Sound</dt><dd id="sound-detail">On</dd><dt>Music</dt><dd>Somewhat Good: Karts by FlowerheadVGM, royalty free from itch.io</dd></dl>
-        <p class="note">Press Enter to switch it. M switches it while driving.</p>
+      <div class="pane about" data-pane="about" hidden>
+        <p>WashU Kart is a kart racer on Washington University in St.&nbsp;Louis's Danforth Campus, inspired by Mario Kart and SSX Tricky.</p>
+        <p>Created by Tyler Dinh (<a href="https://tylerdinh.github.io/" target="_blank" rel="noopener">https://tylerdinh.github.io/</a>).</p>
+        <dl class="facts credits">
+          <dt>Music</dt><dd><a href="https://flowerheadmusic.itch.io/somewhat-good-karts" target="_blank" rel="noopener">Somewhat Good: Karts</a> by FlowerheadVGM</dd>
+          <dt>Map</dt><dd id="about-map"></dd>
+          <dt>Elevation</dt><dd id="about-terrain"></dd>
+          <dt>Type</dt><dd>Saira, Cormorant Garamond, Silkscreen, DSEG7, Numerosity</dd>
+          <dt>3D</dt><dd>three.js</dd>
+        </dl>
+        <p>This project is not affiliated with or endorsed by Washington University in St.&nbsp;Louis.</p>
       </div>
     </div>
-    <p class="help">Up and Down to choose, Enter to select, Esc for the title screen</p>
+    <p class="help">Up and Down to choose, Enter to select, Shift to go back</p>
   </section>
 
   <div class="hud" id="hud" hidden>
     <div class="pos race-only" id="position"><b id="place-num">1</b><sup id="place-suffix">st</sup><span id="place-of">/5</span></div>
     <div class="lap race-only"><span>Lap</span><b id="lap-value">1/3</b></div>
     <div class="progress race-only" id="progress" aria-hidden="true"></div>
-    <div class="charge" id="charge" aria-hidden="true"></div>
-    <div class="hype" id="hype" aria-hidden="true"><b class="word"></b><span class="cells"></span><i class="orb"></i></div>
+    <div class="hype-glow" aria-hidden="true"></div>
+    <div class="hype" id="hype" aria-hidden="true"><span class="cells"></span><b class="ready"><kbd>F</kbd></b></div>
+    <div class="hint" id="hint" aria-live="polite"></div>
     <div class="tricks" id="tricks" aria-hidden="true"><div class="names" id="trick-names"></div><div class="points" id="trick-points"></div></div>
     <div class="item race-only empty" id="item"><span id="item-name"></span></div>
     <div class="location" id="place"></div>
@@ -104,7 +152,6 @@
       <div class="clock race-only" id="time-total">0:00.00</div>
     </div>
     <canvas class="minimap" id="minimap" width="240" height="240" aria-hidden="true"></canvas>
-    <div class="pill" id="pill" aria-live="polite"></div>
     <div class="ticker" id="ticker" aria-live="polite"></div>
     <div class="flyin" id="message" role="status" aria-live="assertive"></div>
     <div class="lights" id="lights" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -129,9 +176,9 @@
     <nav class="menu-list" aria-label="Pause">
       <button id="resume">Resume</button>
       <button id="restart">Restart</button>
-      <button id="mute">Sound<small id="mute-state">On</small></button>
       <button id="quit">Main Menu</button>
     </nav>
+    <div class="pause-keys" id="pause-keys" aria-label="Controls"></div>
   </section>
 
   <div class="touch-controls" aria-hidden="true">
@@ -141,7 +188,7 @@
     </div>
     <div class="pad right">
       <button data-touch="down" class="small">Brake</button>
-      <button data-touch="boost" class="small">Boost</button>
+      <button data-touch="hype" class="small">Hype</button>
       <button data-touch="item" class="small race-only">Item</button>
       <button data-touch="drift">Drift</button>
     </div>

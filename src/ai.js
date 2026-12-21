@@ -76,7 +76,8 @@ export class Driver {
     const respawn = this.stuckTime > 1.6 || distance > 28;
     if (respawn) this.stuckTime = 0;
 
-    const controls = {throttle, steer, drift: false};
+    // A full hype meter goes off straight away.
+    const controls = {throttle, steer, drift: false, hype: kart.charged, freestyle: true};
     this.trick(dt, controls);
     return {controls, useItem: this.wantsItem(dt, racers, diff), respawn};
   }
@@ -103,6 +104,8 @@ export class Driver {
     }
     const p = this.plan;
     p.t += dt;
+    // In the air the stick turns the kart through tricks, so hold it still.
+    controls.steer = 0;
     if (p.skip || p.t < 0.05) return;
     const holding = p.t < 0.45;
     controls.drift = p.grab && holding;
@@ -115,7 +118,8 @@ export class Driver {
     const {item, kart} = this.racer;
     if (!item) return false;
     this.itemTimer -= dt;
-    if (item === 'espresso') return Math.abs(diff) < 0.15 && this.itemTimer < 0;
+    if (['boba', 'bucks', 'torch'].includes(item)) return Math.abs(diff) < 0.15 && this.itemTimer < 0;
+    if (item === 'couch' || item === 'roar') return this.itemTimer < 0;
     const fx = Math.cos(kart.heading);
     const fz = Math.sin(kart.heading);
     for (const other of racers) {
@@ -124,8 +128,9 @@ export class Driver {
       const dz = other.kart.z - kart.z;
       const d = Math.hypot(dx, dz);
       const along = (dx * fx + dz * fz) / (d || 1);
-      if (item === 'tray' && d < 35 && along > 0.95) return true;
-      if (item === 'spill' && d < 14 && along < -0.6) return true;
+      if (item === 'leg' && d < 35 && along > 0.95) return true;
+      if (item === 'bunny' && d < 60 && along > 0.5) return true;
+      if (item === 'lemonade' && d < 14 && along < -0.6) return true;
     }
     return this.itemTimer < -8;
   }

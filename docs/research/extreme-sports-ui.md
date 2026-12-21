@@ -10,7 +10,7 @@ Three parts: SSX Tricky, SSX 3 and Amped; Tony Hawk's Pro Skater 3 and 4 and Jet
 - Nothing boxed on the HUD. Place top left, gold in first; lap top right; speed over time bottom left; a steel progress rail with racer pennants down the left edge; a tall hype meter of chevron cells up the right edge, yellow through orange to red, with an orb on top and its letters lighting a quarter at a time (SSX Tricky, SSX 3).
 - The trick string bottom-center: names joined with plus signs, points and multiplier beneath; green and a pop on landing, red and shaking apart on a bail (Tony Hawk's Pro Skater 3 and 4, Amped).
 - Boost calls stamped on at the top; other news on a band sliding in from the left edge; big words slammed onto the middle of the screen with an orange keyline (Jet Set Radio, Amped 2, SSX Tricky).
-- Menus: a list of dark stripes running off the left edge with a solid orange bar for the selection, a blue header tab, a button legend along the bottom, the preview in a film-strip frame taped up, caution-tape swooshes, halftone and grain (Tony Hawk's Pro Skater 3, Amped 2, SSX Tricky). Results mark a CPU holding a grudge as a rival (SSX Tricky's rival standings).
+- Menus: a list of dark stripes running off the left edge with a solid orange bar for the selection, a blue header tab, a button legend along the bottom, the preview in a film-strip frame taped up, halftone and grain (Tony Hawk's Pro Skater 3, Amped 2, SSX Tricky). Results mark a CPU holding a grudge as a rival (SSX Tricky's rival standings).
 - Loading letters hop one after another (Jet Set Radio).
 
 

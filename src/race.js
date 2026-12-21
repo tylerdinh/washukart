@@ -139,6 +139,112 @@ export function halfWidths(track) {
 }
 
 /**
+ * The Skyway: a stretch of the route lifted into the sky above campus, as
+ * [length in samples, height at its start, height at its end, how it gets
+ * there, options] for each piece in turn: ease (smoothly), line
+ * (straight), wave (rolling bumps, options.count of them options.amp high,
+ * each crest a launch), or gap (open air, nothing to land on). Each gap's
+ * far side is lower than its lip, so a kart never meets a wall; one too
+ * slow to clear it falls. The landings run long enough to catch a kart at
+ * full boost. Other options: open (no rails, so a wide line risks
+ * falling), wide (the track's half width there), edgePads (boost pads
+ * along alternate outer edges, tempting a kart toward the drop), and on a
+ * gap, hoops (how many hang along the boosted flight over it).
+ * @type {!Array<!Array<(number|string|null)>>}
+ */
+export const SKYWAY = [
+  [20, 0, 10, 'ease'],
+  [6, 10, 10, 'line'],
+  [3, 10, 11.3, 'line'],
+  [7, null, null, 'gap'],
+  [30, 9, 5, 'ease'],
+  [6, 5, 5, 'line'],
+  [3, 5, 6.3, 'line'],
+  [7, null, null, 'gap'],
+  [30, 4, 0, 'ease'],
+];
+
+/**
+ * The Sky Circuit: a loop high over campus built for tricks and drifting.
+ * Its shape is a closed curve through points, in meters, set down over the
+ * middle of campus clear of its tall buildings: center x and z, and a turn.
+ * Its height, above the highest ground under it, is in pieces as SKYWAY's,
+ * the last running to the end of the lap: two kickers over gaps down the
+ * main straight, a wide downhill sweeper and an S-bend for drifting, a
+ * climb to the top, and a big drop down the back straight to the line.
+ */
+export const SKY_CIRCUIT = {
+  points: [[0, 0], [180, 0], [250, -30], [280, -100], [250, -170], [170, -200], [80, -180], [20, -130],
+    [-40, -160], [-120, -180], [-190, -140], [-210, -60], [-160, 0], [-80, 10]],
+  at: [150, -50, Math.PI],
+  profile: [
+    // The mega jump: a tall kicker over a long gap with hoops, landing on a long downhill, for the
+    // biggest combos on the track.
+    [16, 20, 20, 'line'], [4, 20, 23, 'line'], [24, null, null, 'gap', {hoops: 3}], [54, 16, 9, 'ease'],
+    [60, 9, 6, 'ease', {open: true, wide: 11, edgePads: true}], [49, 6, 6, 'line', {open: true, wide: 11}],
+    [60, 6, 18, 'ease'], [30, 18, 18, 'line'],
+    [74, 18, 18, 'line', {open: true, wide: 11}], [83, 18, 12, 'wave', {amp: 1.4, count: 6}],
+    [82, 12, 24, 'ease'], [6, 24, 24, 'line'],
+    [3, 24, 25.4, 'line'], [9, null, null, 'gap', {hoops: 3}], [null, 22, 20, 'ease'],
+  ],
+  /**
+   * A cut across the inside of the downhill sweeper: a narrow deck with no
+   * rails from one route sample straight to another, with its own profile
+   * along it, in 2 m samples: a kicker over a gap halfway, so only a kart
+   * with speed makes it across.
+   */
+  cut: {from: 98, to: 217, half: 2.8, profile: [
+    [40, 9, 8.4, 'line'], [3, 8.4, 9.4, 'line'], [6, null, null, 'gap'], [null, 7.6, 6.9, 'ease'],
+  ]},
+};
+
+/** @return {!Array<!Array<number>>} The Sky Circuit's control points, set down over campus. */
+export function skyCircuitPoints() {
+  const [cx, cz, a] = SKY_CIRCUIT.at;
+  return SKY_CIRCUIT.points.map(([x, z]) => [cx + x * Math.cos(a) - z * Math.sin(a), cz + x * Math.sin(a) + z * Math.cos(a)]);
+}
+
+/**
+ * A profile whose last piece, of no set length, runs to the end of a lap.
+ * @param {!Array<!Array<(number|string|null)>>} profile
+ * @param {number} count Samples in the lap.
+ * @return {!Array<!Array<(number|string|null)>>}
+ */
+export function fitProfile(profile, count) {
+  const set = profile.reduce((sum, [length]) => sum + (length ?? 0), 0);
+  return profile.map(([length, ...rest]) => [length ?? count - set, ...rest]);
+}
+
+/**
+ * @param {!Array<!Array<(number|string|null)>>} profile Pieces, as SKYWAY.
+ * @return {number} How many samples the profile runs.
+ */
+export function profileLength(profile) {
+  return profile.reduce((sum, [length]) => sum + length, 0);
+}
+
+/**
+ * A profile's height above the ground some way along it.
+ * @param {!Array<!Array<(number|string|null)>>} profile Pieces, as SKYWAY.
+ * @param {number} s Samples from its start; may be fractional.
+ * @return {?number} Meters, 0 off either end, or null over a gap.
+ */
+export function elevation(profile, s) {
+  if (s < 0) return 0;
+  let at = 0;
+  for (const [length, from, to, how, options] of profile) {
+    if (s < at + length) {
+      if (how === 'gap') return null;
+      const u = (s - at) / length;
+      if (how === 'wave') return from + (to - from) * u + options.amp / 2 * (1 - Math.cos(2 * Math.PI * options.count * u));
+      return from + (to - from) * (how === 'ease' ? u * u * (3 - 2 * u) : u);
+    }
+    at += length;
+  }
+  return 0;
+}
+
+/**
  * One coordinate of a uniform Catmull-Rom spline.
  * @return {number}
  */

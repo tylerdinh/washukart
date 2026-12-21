@@ -8,7 +8,6 @@ let ctx = null;
 let master = null;
 let engine = null;
 let screech = null;
-let muted = localStorage.getItem('washukart.muted') === '1';
 
 /** Starts audio, or resumes it if the browser held it back; call from a user gesture. */
 export function startAudio() {
@@ -23,7 +22,7 @@ export function startAudio() {
   ctx = new Context();
   if (ctx.state !== 'running') ctx.resume();
   master = ctx.createGain();
-  master.gain.value = muted ? 0 : 0.5;
+  master.gain.value = 0.5;
   master.connect(ctx.destination);
 
   const low = ctx.createOscillator();
@@ -82,19 +81,6 @@ export function audioBus() {
   return ctx ? {ctx, destination: master} : null;
 }
 
-/** @return {boolean} Whether sound is muted. */
-export function isMuted() {
-  return muted;
-}
-
-/** @return {boolean} Whether sound is now muted. */
-export function toggleMute() {
-  muted = !muted;
-  localStorage.setItem('washukart.muted', muted ? '1' : '0');
-  if (master) master.gain.setTargetAtTime(muted ? 0 : 0.5, ctx.currentTime, 0.05);
-  return muted;
-}
-
 /**
  * Sets the engine's note.
  * @param {number} speed m/s.
@@ -114,13 +100,31 @@ export function setEngine(speed, throttle, running) {
   engine.gain.gain.setTargetAtTime(running ? 0.09 + Math.max(0, throttle) * 0.07 : 0, t, 0.1);
 }
 
+/** Seconds of white noise kept for effects to play slices of. */
+const NOISE_LENGTH = 2;
+/** @type {?AudioBuffer} */
+let noiseSamples = null;
+
+/**
+ * White noise, made once: filling a fresh buffer for every effect stalled
+ * the frame that played it.
+ * @return {!AudioBuffer}
+ */
+function noiseBuffer() {
+  if (noiseSamples) return noiseSamples;
+  noiseSamples = ctx.createBuffer(1, ctx.sampleRate * NOISE_LENGTH, ctx.sampleRate);
+  const data = noiseSamples.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  return noiseSamples;
+}
+
 /**
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
  *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind or smash.
  */
 export function play(name) {
-  if (!ctx || muted) return;
+  if (!ctx) return;
   const t = ctx.currentTime;
   const tone = (freq, start, length, type = 'square', volume = 0.15, slideTo = freq) => {
     const o = ctx.createOscillator();
@@ -135,11 +139,8 @@ export function play(name) {
     o.stop(t + start + length);
   };
   const noise = (length, from, to, volume = 0.25) => {
-    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = noiseBuffer();
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(from, t);
@@ -148,7 +149,7 @@ export function play(name) {
     g.gain.setValueAtTime(volume, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + length);
     src.connect(filter).connect(g).connect(master);
-    src.start(t);
+    src.start(t, Math.random() * (NOISE_LENGTH - length), length);
   };
   if (name === 'countdown') tone(440, 0, 0.25);
   else if (name === 'go') tone(880, 0, 0.6);

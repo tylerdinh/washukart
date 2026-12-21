@@ -1,33 +1,55 @@
 /**
- * @fileoverview Items: rows of item boxes across the track hand out one item
- * at a time. An espresso is a boost, a dining tray flies straight ahead and
- * spins out whoever it hits, and a soda spill left behind does the same to
- * whoever drives through it.
+ * @fileoverview Items, themed on WashU: rows of item boxes across the track
+ * hand out one at a time. Whispers Boba is a boost and Bear Bucks three. A
+ * Turkey Leg flies straight ahead and a Bronze Bunny hops after the racer
+ * one place up, spinning out whoever they hit; a Lemonade Slick left behind
+ * does the same to whoever drives through it. A WILD Couch towed behind
+ * takes one hit, Forest's Roar spins out everyone ahead, and an Olympic
+ * Torch carries a racer at the back a long way, untouchable.
  */
 
 import * as THREE from 'three';
 import {glowTexture} from './textures.js';
 
+/**
+ * Each item: its name, how many times it can be used, and its odds of
+ * turning up for the racer in first and in last, blended between for the
+ * places in between. Leaders get things to defend with, trailers things to
+ * catch up with.
+ * @type {!Object<string, {name: string, uses: number, odds: !Array<number>}>}
+ */
 export const ITEMS = {
-  espresso: {icon: '☕', name: 'Espresso'},
-  tray: {icon: '🍽️', name: 'Dining tray'},
-  spill: {icon: '🥤', name: 'Soda spill'},
+  boba: {name: 'Whispers Boba', uses: 1, odds: [0.2, 0.15]},
+  bucks: {name: 'Bear Bucks', uses: 3, odds: [0, 0.2]},
+  leg: {name: 'Turkey Leg', uses: 1, odds: [0.3, 0.1]},
+  bunny: {name: 'Bronze Bunny', uses: 1, odds: [0.05, 0.15]},
+  lemonade: {name: 'Lemonade Slick', uses: 1, odds: [0.3, 0.05]},
+  couch: {name: 'WILD Couch', uses: 1, odds: [0.15, 0.05]},
+  roar: {name: "Forest's Roar", uses: 1, odds: [0, 0.1]},
+  torch: {name: 'Olympic Torch', uses: 1, odds: [0, 0.2]},
 };
 
 /** Where the boxes in a row sit across the track, as fractions of its half width. */
 const ROW_OFFSETS = [-0.66, -0.22, 0.22, 0.66];
 const TOKEN_RESPAWN = 3;
-const TRAY_SPEED = 46;
-const TRAY_LIFE = 3.5;
-const SPILL_LIFE = 30;
+/** Seconds of boost from a boba, and from each of three Bear Bucks. */
+const BOBA_BOOST = 1.6;
+const BUCK_BOOST = 1.1;
+const LEG_SPEED = 46;
+const LEG_LIFE = 3.5;
+/** The Bronze Bunny: how fast it hops, how sharply it turns after its target, in radians a second, and for how long. */
+const BUNNY_SPEED = 40;
+const BUNNY_TURN = 3;
+const BUNNY_LIFE = 6;
+const SLICK_LIFE = 30;
+/** Seconds a WILD Couch stays in tow if nothing hits it. */
+const COUCH_LIFE = 15;
+/** Seconds of boost from the Olympic Torch, untouchable throughout. */
+const TORCH_TIME = 3;
+/** Seconds Forest's Roar's shockwave takes to spread, and how far it spreads, for show. */
+const ROAR_TIME = 0.7;
+const ROAR_REACH = 30;
 const UP = new THREE.Vector3(0, 1, 0);
-
-/**
- * Item odds by place, from first to last: leaders get things to defend with,
- * trailers get boosts to catch up.
- */
-const ODDS_FIRST = {espresso: 0.1, tray: 0.45, spill: 0.45};
-const ODDS_LAST = {espresso: 0.6, tray: 0.3, spill: 0.1};
 
 export class Items {
   /**
@@ -42,9 +64,8 @@ export class Items {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.tokens = [];
-    this.trays = [];
-    this.spills = [];
     this.time = 0;
+    this.clear();
 
     this.boxMaterial = boxMaterial();
     const glow = new THREE.SpriteMaterial({map: glowTexture(), color: '#ffffff', blending: THREE.AdditiveBlending,
@@ -67,30 +88,59 @@ export class Items {
         this.tokens.push({mesh, box, x, z, hiddenFor: 0, phase: Math.random() * 6});
       }
     }
-
-    this.trayGeometry = new THREE.CylinderGeometry(0.55, 0.45, 0.08, 20);
-    this.trayMaterial = new THREE.MeshPhongMaterial({color: '#f3efe6', shininess: 70});
-    this.spillGeometry = new THREE.CircleGeometry(1.9, 24).rotateX(-Math.PI / 2);
-    this.spillMaterial = new THREE.MeshPhongMaterial({color: '#5a2414', shininess: 120, specular: '#ffffff',
-      transparent: true, opacity: 0.88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4});
+    this.flame = new THREE.SpriteMaterial({map: glowTexture(), color: '#ff9a3c', blending: THREE.AdditiveBlending,
+      depthWrite: false});
   }
 
-  /** Shows every token again and clears thrown and spilled items. */
+  /** Empties the track of everything thrown, dropped, towed and spreading. */
+  clear() {
+    for (const list of [this.legs, this.bunnies, this.slicks, this.couches, this.torches, this.roars, this.coins]) {
+      for (const thing of list || []) this.group.remove(thing.mesh);
+    }
+    this.legs = [];
+    this.bunnies = [];
+    this.slicks = [];
+    this.couches = [];
+    this.torches = [];
+    this.roars = [];
+    /** @type {!Array<{owner: !Object, mesh: !THREE.Object3D}>} Bear Bucks circling whoever holds them. */
+    this.coins = [];
+  }
+
+  /** Shows every token again and clears the track. */
   reset() {
     for (const t of this.tokens) {
       t.hiddenFor = 0;
       t.mesh.visible = true;
     }
-    for (const thing of [...this.trays, ...this.spills]) this.group.remove(thing.mesh);
-    this.trays = [];
-    this.spills = [];
+    this.clear();
   }
 
   /**
-   * Advances tokens, trays and spills, and resolves pickups and hits.
+   * Hits a racer with an item: a towed couch takes it instead, and a racer
+   * carrying the Olympic Torch shrugs it off.
+   * @param {!Object} r
+   * @param {function(string, !Object)} onEvent Told 'hit', or 'blocked' when a couch took it.
+   * @return {boolean} Whether anything stopped the item.
+   */
+  strike(r, onEvent) {
+    if (this.torches.some((t) => t.owner === r)) return true;
+    const couch = this.couches.find((c) => c.owner === r);
+    if (couch) {
+      this.remove(this.couches, couch);
+      onEvent('blocked', r);
+      return true;
+    }
+    r.kart.spinOut();
+    onEvent('hit', r);
+    return true;
+  }
+
+  /**
+   * Advances tokens and items, and resolves pickups and hits.
    * @param {number} dt
    * @param {!Array<!Object>} racers In place order, first to last.
-   * @param {function(string, !Object)} onEvent Called with 'pickup' or 'hit'.
+   * @param {function(string, !Object)} onEvent Called with 'pickup', 'hit' or 'blocked'.
    */
   update(dt, racers, onEvent) {
     this.time += dt;
@@ -108,6 +158,7 @@ export class Items {
         if (r.item || r.finishTime != null) continue;
         if (Math.hypot(r.kart.x - t.x, r.kart.z - t.z) > 1.9) continue;
         r.item = roll(place / Math.max(1, racers.length - 1));
+        r.uses = ITEMS[r.item].uses;
         t.hiddenFor = TOKEN_RESPAWN;
         t.mesh.visible = false;
         onEvent('pickup', r);
@@ -115,74 +166,158 @@ export class Items {
       }
     }
 
-    for (const tray of [...this.trays]) {
-      tray.age += dt;
-      tray.x += tray.vx * dt;
-      tray.z += tray.vz * dt;
-      const hit = this.world.collide(tray, 0.4);
-      if (hit) {
-        const into = tray.vx * hit.nx + tray.vz * hit.nz;
-        tray.vx -= 2 * into * hit.nx;
-        tray.vz -= 2 * into * hit.nz;
-      }
-      tray.mesh.position.set(tray.x, this.world.heightAt(tray.x, tray.z) + 0.7, tray.z);
-      tray.mesh.rotation.y += dt * 18;
-      let gone = tray.age > TRAY_LIFE;
+    const hitWhoever = (thing, reach, grounded = false) => {
       for (const r of racers) {
-        if (r === tray.owner && tray.age < 0.4) continue;
-        if (Math.hypot(r.kart.x - tray.x, r.kart.z - tray.z) < 1.6) {
-          r.kart.spinOut();
-          onEvent('hit', r);
-          gone = true;
-          break;
-        }
+        if (r === thing.owner && thing.age < 0.6) continue;
+        if (grounded && !r.kart.grounded) continue;
+        if (Math.hypot(r.kart.x - thing.x, r.kart.z - thing.z) < reach) return this.strike(r, onEvent);
       }
-      if (gone) this.remove(this.trays, tray);
+      return false;
+    };
+
+    for (const leg of [...this.legs]) {
+      leg.age += dt;
+      this.fly(leg, dt);
+      leg.mesh.position.set(leg.x, this.world.heightAt(leg.x, leg.z) + 0.8, leg.z);
+      leg.mesh.rotation.y += dt * 14;
+      if (leg.age > LEG_LIFE || hitWhoever(leg, 1.6)) this.remove(this.legs, leg);
     }
 
-    for (const spill of [...this.spills]) {
-      spill.age += dt;
-      let gone = spill.age > SPILL_LIFE;
-      for (const r of racers) {
-        if (r === spill.owner && spill.age < 1) continue;
-        if (Math.hypot(r.kart.x - spill.x, r.kart.z - spill.z) < 1.9 && r.kart.grounded) {
-          r.kart.spinOut();
-          onEvent('hit', r);
-          gone = true;
-          break;
+    for (const bunny of [...this.bunnies]) {
+      bunny.age += dt;
+      const target = bunny.target?.kart;
+      if (target) {
+        // Turning after its target, never sharper than a bunny can.
+        const want = Math.atan2(target.z - bunny.z, target.x - bunny.x);
+        const have = Math.atan2(bunny.vz, bunny.vx);
+        const off = Math.atan2(Math.sin(want - have), Math.cos(want - have));
+        const turn = Math.max(-BUNNY_TURN * dt, Math.min(BUNNY_TURN * dt, off));
+        const speed = Math.hypot(bunny.vx, bunny.vz);
+        bunny.vx = Math.cos(have + turn) * speed;
+        bunny.vz = Math.sin(have + turn) * speed;
+      }
+      this.fly(bunny, dt);
+      const hop = Math.abs(Math.sin(bunny.age * 9)) * 0.9;
+      bunny.mesh.position.set(bunny.x, this.world.heightAt(bunny.x, bunny.z) + 0.35 + hop, bunny.z);
+      bunny.mesh.rotation.y = -Math.atan2(bunny.vz, bunny.vx);
+      if (bunny.age > BUNNY_LIFE || hitWhoever(bunny, 1.7)) this.remove(this.bunnies, bunny);
+    }
+
+    for (const slick of [...this.slicks]) {
+      slick.age += dt;
+      if (slick.age > SLICK_LIFE || hitWhoever(slick, 1.9, true)) this.remove(this.slicks, slick);
+    }
+
+    // Towed, circling and carried things keep up with their racers.
+    for (const couch of [...this.couches]) {
+      couch.age += dt;
+      const k = couch.owner.kart;
+      const [cos, sin] = [Math.cos(k.heading), Math.sin(k.heading)];
+      couch.mesh.position.set(k.x - cos * 3.1, k.y + 0.45 + Math.sin(couch.age * 5) * 0.08, k.z - sin * 3.1);
+      couch.mesh.rotation.y = -k.heading;
+      if (couch.age > COUCH_LIFE) this.remove(this.couches, couch);
+    }
+    for (const coin of [...this.coins]) {
+      const r = coin.owner;
+      if (r.item !== 'bucks' || coin.index >= r.uses) {
+        this.remove(this.coins, coin);
+        continue;
+      }
+      const a = this.time * 3 + coin.index * Math.PI * 2 / 3;
+      coin.mesh.position.set(r.kart.x + Math.cos(a) * 1.9, r.kart.y + 1.3, r.kart.z + Math.sin(a) * 1.9);
+      coin.mesh.rotation.y = -a;
+    }
+    for (const r of racers) {
+      if (r.item === 'bucks' && !this.coins.some((c) => c.owner === r)) {
+        for (let index = 0; index < r.uses; index++) {
+          const mesh = coinMesh();
+          this.group.add(mesh);
+          this.coins.push({owner: r, index, mesh});
         }
       }
-      if (gone) this.remove(this.spills, spill);
+    }
+    for (const torch of [...this.torches]) {
+      torch.age += dt;
+      const k = torch.owner.kart;
+      torch.mesh.position.set(k.x, k.y + 2.6, k.z);
+      torch.fire.scale.setScalar(1.3 + Math.random() * 0.5);
+      if (torch.age > TORCH_TIME) this.remove(this.torches, torch);
+    }
+    for (const roar of [...this.roars]) {
+      roar.age += dt;
+      const f = roar.age / ROAR_TIME;
+      roar.mesh.scale.setScalar(1 + f * ROAR_REACH);
+      roar.mesh.material.opacity = 0.8 * (1 - f);
+      if (f >= 1) this.remove(this.roars, roar);
+    }
+  }
+
+  /** Moves a thrown item along, bouncing it off walls. */
+  fly(thing, dt) {
+    thing.x += thing.vx * dt;
+    thing.z += thing.vz * dt;
+    const hit = this.world.collide(thing, 0.4);
+    if (hit) {
+      const into = thing.vx * hit.nx + thing.vz * hit.nz;
+      thing.vx -= 2 * into * hit.nx;
+      thing.vz -= 2 * into * hit.nz;
     }
   }
 
   /**
-   * Uses the racer's item, if it has one.
+   * Uses the racer's item, if it has one, or one of its uses.
    * @param {!Object} racer
+   * @param {!Array<!Object>} racers In place order, first to last.
+   * @param {function(string, !Object)} onEvent Told of racers hit or saved, as in update.
    * @return {?string} The item used.
    */
-  use(racer) {
+  use(racer, racers, onEvent) {
     const item = racer.item;
     if (!item) return null;
-    racer.item = null;
+    racer.uses = (racer.uses || 1) - 1;
+    if (racer.uses <= 0) racer.item = null;
     const k = racer.kart;
     const fx = Math.cos(k.heading);
     const fz = Math.sin(k.heading);
-    if (item === 'espresso') {
-      k.boost(1.6);
-    } else if (item === 'tray') {
-      const mesh = new THREE.Mesh(this.trayGeometry, this.trayMaterial);
+    const place = racers.indexOf(racer);
+    const launch = (mesh, speed) => {
       this.group.add(mesh);
-      const speed = TRAY_SPEED + Math.max(0, k.forwardSpeed);
-      this.trays.push({mesh, owner: racer, age: 0, x: k.x + fx * 2, z: k.z + fz * 2, vx: fx * speed, vz: fz * speed});
-    } else {
-      const x = k.x - fx * 2.8;
-      const z = k.z - fz * 2.8;
-      const mesh = new THREE.Mesh(this.spillGeometry, this.spillMaterial);
+      const v = speed + Math.max(0, k.forwardSpeed);
+      return {mesh, owner: racer, age: 0, x: k.x + fx * 3, z: k.z + fz * 3, vx: fx * v, vz: fz * v};
+    };
+    if (item === 'boba') {
+      k.boost(BOBA_BOOST);
+    } else if (item === 'bucks') {
+      k.boost(BUCK_BOOST);
+    } else if (item === 'leg') {
+      this.legs.push(launch(legMesh(), LEG_SPEED));
+    } else if (item === 'bunny') {
+      this.bunnies.push({...launch(bunnyMesh(), BUNNY_SPEED), target: place > 0 ? racers[place - 1] : null});
+    } else if (item === 'lemonade') {
+      const x = k.x - fx * 3.2;
+      const z = k.z - fz * 3.2;
+      const mesh = slickMesh();
       mesh.position.set(x, this.world.heightAt(x, z) + 0.12, z);
       mesh.quaternion.setFromUnitVectors(UP, this.world.normalAt(x, z));
       this.group.add(mesh);
-      this.spills.push({mesh, owner: racer, age: 0, x, z});
+      this.slicks.push({mesh, owner: racer, age: 0, x, z});
+    } else if (item === 'couch') {
+      for (const old of this.couches.filter((c) => c.owner === racer)) this.remove(this.couches, old);
+      const mesh = couchMesh();
+      this.group.add(mesh);
+      this.couches.push({mesh, owner: racer, age: 0});
+    } else if (item === 'roar') {
+      for (const r of racers.slice(0, Math.max(0, place))) this.strike(r, onEvent);
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 6, 40).rotateX(Math.PI / 2),
+          new THREE.MeshBasicMaterial({color: '#ffd84a', transparent: true, depthWrite: false}));
+      mesh.position.set(k.x, k.y + 0.8, k.z);
+      this.group.add(mesh);
+      this.roars.push({mesh, age: 0});
+    } else if (item === 'torch') {
+      k.boost(TORCH_TIME);
+      const {mesh, fire} = torchMesh(this.flame);
+      this.group.add(mesh);
+      this.torches.push({mesh, fire, owner: racer, age: 0});
     }
     return item;
   }
@@ -199,11 +334,102 @@ export class Items {
  */
 function roll(place) {
   let r = Math.random();
-  for (const name of Object.keys(ITEMS)) {
-    r -= ODDS_FIRST[name] + (ODDS_LAST[name] - ODDS_FIRST[name]) * place;
+  for (const [name, {odds: [first, last]}] of Object.entries(ITEMS)) {
+    r -= first + (last - first) * place;
     if (r <= 0) return name;
   }
-  return 'espresso';
+  return 'boba';
+}
+
+const shiny = (color, shininess = 90) => new THREE.MeshPhongMaterial({color, shininess, specular: '#ffffff'});
+
+/** @return {!THREE.Group} A roast turkey leg, bone and all. */
+function legMesh() {
+  const g = new THREE.Group();
+  const meat = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), shiny('#9a4f1c', 60));
+  meat.scale.set(1.45, 1, 1);
+  meat.position.x = 0.2;
+  const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8).rotateZ(Math.PI / 2), shiny('#f1e6cf', 30));
+  bone.position.x = -0.45;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), bone.material);
+  knob.position.x = -0.75;
+  g.add(meat, bone, knob);
+  return g;
+}
+
+/** @return {!THREE.Group} The bronze bunny from beside Olin Library, hopping. */
+function bunnyMesh() {
+  const g = new THREE.Group();
+  const bronze = shiny('#8a6233', 110);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), bronze);
+  body.scale.set(1.15, 0.95, 0.85);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), bronze);
+  head.position.set(0.38, 0.42, 0);
+  g.add(body, head);
+  for (const z of [0.09, -0.09]) {
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.55, 4, 6), bronze);
+    ear.position.set(0.3, 0.9, z);
+    ear.rotation.z = 0.25;
+    g.add(ear);
+  }
+  return g;
+}
+
+/** @return {!THREE.Group} A puddle of frozen lemonade with lemon slices in it. */
+function slickMesh() {
+  const g = new THREE.Group();
+  const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshPhongMaterial({color: '#f3d64a', shininess: 140, specular: '#ffffff', transparent: true, opacity: 0.88,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4}));
+  g.add(puddle);
+  const peel = shiny('#f2c21b', 60);
+  const pith = shiny('#fff8d6', 20);
+  for (const [x, z] of [[0.6, 0.3], [-0.5, 0.6], [0.1, -0.7]]) {
+    const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14), peel);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 14), pith);
+    slice.position.set(x, 0.03, z);
+    inner.position.set(x, 0.035, z);
+    g.add(slice, inner);
+  }
+  return g;
+}
+
+/** @return {!THREE.Group} An inflatable couch in WashU red, towed behind as a shield. */
+function couchMesh() {
+  const g = new THREE.Group();
+  const vinyl = shiny('#b5121b', 140);
+  const seat = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.2, 4, 10).rotateX(Math.PI / 2), vinyl);
+  const back = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.2, 4, 10).rotateX(Math.PI / 2), vinyl);
+  back.position.set(-0.35, 0.42, 0);
+  g.add(seat, back);
+  for (const z of [0.82, -0.82]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.45, 4, 8).rotateZ(Math.PI / 2), vinyl);
+    arm.position.set(-0.05, 0.25, z);
+    g.add(arm);
+  }
+  return g;
+}
+
+/** @return {!THREE.Mesh} A gold Bear Buck, a paw stamped on it. */
+function coinMesh() {
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.07, 18).rotateX(Math.PI / 2),
+      new THREE.MeshPhongMaterial({color: '#f2c230', shininess: 160, specular: '#fff6c2', emissive: '#4a3300'}));
+  return coin;
+}
+
+/**
+ * @param {!THREE.SpriteMaterial} flame
+ * @return {{mesh: !THREE.Group, fire: !THREE.Sprite}} The Olympic torch held high, alight.
+ */
+function torchMesh(flame) {
+  const mesh = new THREE.Group();
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.07, 0.9, 10), shiny('#d9b24a', 150));
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.16, 0.2, 12), handle.material);
+  cup.position.y = 0.5;
+  const fire = new THREE.Sprite(flame);
+  fire.position.y = 0.95;
+  mesh.add(handle, cup, fire);
+  return {mesh, fire};
 }
 
 /** @return {!THREE.MeshPhongMaterial} A glassy item box with a white paw print on every face. */

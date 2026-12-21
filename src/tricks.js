@@ -10,10 +10,11 @@
 /**
  * A grab: a pose the rider holds on the kart, scoring more the longer it's
  * held. Signature grabs replace the others while the hype meter is full.
- * A grab that drives an axis turns the kart that way while it's held, and
- * is named and scored by those turns instead.
+ * A grab that drives an axis turns the kart that way while it's held, from
+ * drivesFrom seconds in, and with no value of its own is named and scored
+ * by those turns instead.
  * @typedef {{name: string, value: number, perSecond: number, signature: (boolean|undefined),
- *     drives: (string|undefined)}}
+ *     drives: (string|undefined), drivesFrom: (number|undefined)}}
  */
 export let Grab;
 
@@ -21,52 +22,137 @@ export let Grab;
 export const GRABS = {
   handstand: {name: 'Handstand', value: 1, perSecond: 2},
   superman: {name: 'Superman', value: 1.1, perSecond: 2},
-  canCan: {name: 'Can-can', value: 0.8, perSecond: 1.6},
-  nacNac: {name: 'Nac-nac', value: 0.8, perSecond: 1.6},
-  lazyBoy: {name: 'Lazy boy', value: 0.9, perSecond: 1.8},
-  heelClicker: {name: 'Heel clicker', value: 0.9, perSecond: 1.8},
-  totem: {name: 'Totem', value: 1.6, perSecond: 3, signature: true},
-  kite: {name: 'Kite', value: 1.6, perSecond: 3, signature: true},
-  kickflip: {name: 'Kickflip', value: 0, perSecond: 0, signature: true, drives: 'kick'},
+  canCan: {name: 'Can-Can', value: 0.8, perSecond: 1.6},
+  nacNac: {name: 'Nac-Nac', value: 0.8, perSecond: 1.6},
+  lazyBoy: {name: 'Lazy Boy', value: 0.9, perSecond: 1.8},
+  heelClicker: {name: 'Heel Clicker', value: 0.9, perSecond: 1.8},
+  master: {name: 'Ursa Major', value: 3, perSecond: 5, signature: true},
+  kite: {name: 'Bearly Hanging', value: 1.6, perSecond: 3, signature: true},
+  bigBang: {name: 'Bearsplosion', value: 2.6, perSecond: 4.5, signature: true},
+  supernova: {name: 'Unbearable', value: 10, perSecond: 12, signature: true, drives: 'whip', drivesFrom: 0.55},
+  kickflip: {name: 'Pandamonium', value: 0, perSecond: 0, signature: true, drives: 'kick'},
+  star: {name: 'Polar Star', value: 0, perSecond: 0, signature: true, drives: 'star'},
+  tornado: {name: 'Bearnado', value: 0, perSecond: 0, signature: true, drives: 'tornado'},
 };
 
 /**
  * Each way the kart turns in the air: how fast, in turns a second; what a
- * whole turn scores; and what a given number of turns is called.
- * @type {!Object<string, {rate: number, value: number, name: function(number): string}>}
+ * whole turn scores; what a given number of turns is called; and whether it
+ * only ever turns one way, whatever the stick says.
+ * @type {!Object<string, {rate: number, value: number, name: function(number): string, oneWay: (boolean|undefined)}>}
  */
 export const SPINS = {
   yaw: {rate: 1.8, value: 1, name: (n) => String(n * 360)},
-  pitch: {rate: 1.6, value: 1.3, name: (n) => ['Front flip', 'Double front flip', 'Triple front flip'][n - 1] ||
-    `${n}x front flip`},
-  roll: {rate: 1.8, value: 1.2, name: (n) => ['Barrel roll', 'Double barrel roll', 'Triple barrel roll'][n - 1] ||
+  pitch: {rate: 1.6, value: 1.3, oneWay: true,
+    name: (n) => ['Frontflip', 'Double Frontflip', 'Triple Frontflip'][n - 1] || `${n}x Frontflip`},
+  /** Flipped over backwards, from a fresh press of up in the air. */
+  back: {rate: 1.6, value: 1.3, oneWay: true,
+    name: (n) => ['Backflip', 'Double Backflip', 'Triple Backflip'][n - 1] || `${n}x Backflip`},
+  /**
+   * Whirled round flat by the bear hanging off the tail in the Unbearable:
+   * part of that trick, so neither named nor scored on its own.
+   */
+  whip: {rate: 1.3, value: 0, oneWay: true, name: () => ''},
+  roll: {rate: 1.8, value: 1.2, name: (n) => ['Barrel Roll', 'Double Barrel Roll', 'Triple Barrel Roll'][n - 1] ||
     `${n}x barrel roll`},
   /** The kart flipped over under a rider who stays upright above it. */
-  kick: {rate: 1.7, value: 2.4, name: (n) => ['Kickflip', 'Double kickflip', 'Triple kickflip'][n - 1] ||
-    `${n}x kickflip`},
+  kick: {rate: 1.7, value: 2.4, oneWay: true,
+    name: (n) => (n === 1 ? 'Pandamonium' : `${n}x Pandamonium`)},
+  /** Hype mode's flat spins, twice as fast, the rider standing tall through them. */
+  star: {rate: 2.6, value: 3, oneWay: true, name: (n) => `Polar Star ${n * 360}`},
+  /** Hype mode's tumbling front flips, the rider stretched out flying. */
+  tornado: {rate: 2.2, value: 3.4, oneWay: true, name: (n) => (n === 1 ? 'Bearnado' : `${n}x Bearnado`)},
 };
+
+/**
+ * How a landing rates, by what its tricks scored: each grade's name, and
+ * the points it takes. The higher the grade, the bigger the payoff.
+ */
+export const GRADES = [[3, 'Nice'], [6, 'Sick'], [10, 'Insane'], [16, 'Legendary'], [25, 'Godlike'], [40, 'Ascendant']];
+
+/**
+ * @param {number} points What a landing's tricks scored.
+ * @return {number} Its grade: 0 for none, 1 for Nice up to 6 for Ascendant.
+ */
+export function grade(points) {
+  return GRADES.filter(([least]) => points >= least).length;
+}
 
 /** Seconds a released grab takes to get the rider back in the seat. */
 export const RETURN_TIME = 0.25;
 /** A let-go turn past this fraction of a turn carries on round; short of it, it unwinds. */
 const CARRY = 0.3;
+/** How fast a held turn spins up to full rate, in turns per second squared. */
+const SPIN_UP = 10;
+/** How stiffly a let-go turn settles onto a whole turn, per second. */
+const SETTLE = 13;
 /** How far off square, in turns, a landing can be and still snap straight. */
 const SQUARE = 0.14;
+/**
+ * How far off square, in turns, a landing can be and still be saved: the
+ * kart is set straight, facing forward, and only the whole turns finished
+ * count.
+ */
+const FORGIVE = 0.3;
+/** How far back to the seat a let-go grab must be to land it. */
+const SEATED = 0.25;
 /** What each repeat of a trick on one jump is worth, relative to the last. */
 const REPEAT = 0.5;
 /** Bonus per extra kind of trick on one jump. */
 const VARIETY = 0.25;
+/** Points for each transfer: going straight from one grab into another. */
+const TRANSFER = 0.6;
+/** Seconds a grab must be held to be tweaked: pushed further, for a bonus. */
+export const TWEAK_TIME = 0.7;
+const TWEAK_BONUS = 0.5;
+/** Bonus per whole spin taken off axis, mixed with a flip (a cork) or a roll (a rodeo). */
+const OFF_AXIS = 0.6;
+/** A trick worked within this many seconds of touching down is late, and worth this much more. */
+const LATE = 0.3;
+const LATE_BONUS = 1.3;
 
 /**
- * The grab a press asks for.
+ * The signature tricks, by the directions tapped, in order, just before the
+ * trick button in hype mode: U, D, L and R for up, down, left and right.
+ * The Unbearable, a whole turn of the stick, is the hardest.
+ * @type {!Object<string, string>}
+ */
+export const COMBOS = {
+  UU: 'master', DU: 'bigBang', DD: 'kickflip', UD: 'tornado', LR: 'star', RL: 'kite', URDL: 'supernova',
+};
+/**
+ * @return {string} A signature trick picked at random, for players who can't
+ *     tap combos. The Unbearable has to be earned.
+ */
+export function anyCombo() {
+  const keys = Object.values(COMBOS).filter((key) => key !== 'supernova');
+  return keys[Math.floor(Math.random() * keys.length)];
+}
+
+/** Seconds a combo can take per tap, from its first tap to the trick button. */
+export const TAP_WINDOW = 0.4;
+
+/**
+ * The directions held, for combos.
+ * @param {number} throttle -1 to 1.
+ * @param {number} steer -1 (right) to 1 (left).
+ * @return {!Array<string>} Any of U, D, L and R.
+ */
+export function directions(throttle, steer) {
+  const held = [];
+  if (throttle) held.push(throttle > 0 ? 'U' : 'D');
+  if (Math.abs(steer) > 0.3) held.push(steer > 0 ? 'L' : 'R');
+  return held;
+}
+
+/**
+ * The grab a press asks for, by the direction held.
  * @param {number} steer -1 (right) to 1 (left).
  * @param {boolean} down Whether down is held.
- * @param {boolean} hyped Whether the signature grabs are unlocked.
  * @return {string} A key of GRABS.
  */
-export function chooseGrab(steer, down, hyped) {
+export function chooseGrab(steer, down) {
   const side = Math.abs(steer) > 0.3 ? Math.sign(steer) : 0;
-  if (hyped) return down ? 'kickflip' : side ? 'kite' : 'totem';
   if (down) return side > 0 ? 'heelClicker' : side < 0 ? 'nacNac' : 'lazyBoy';
   return side > 0 ? 'superman' : side < 0 ? 'canCan' : 'handstand';
 }
@@ -76,10 +162,11 @@ export function chooseGrab(steer, down, hyped) {
  * of trick earns a bonus.
  * @param {!Array<{key: string, held: number}>} grabs
  * @param {!Object<string, number>} turns Whole turns landed about each axis.
+ * @param {number=} transfers Times one grab went straight into another.
  * @return {number}
  */
-export function score(grabs, turns) {
-  const {base, multiplier} = tally(grabs, turns);
+export function score(grabs, turns, transfers = 0) {
+  const {base, multiplier} = tally(grabs, turns, transfers);
   return base * multiplier;
 }
 
@@ -88,23 +175,52 @@ export function score(grabs, turns) {
  * mixing kinds of trick earns.
  * @param {!Array<{key: string, held: number}>} grabs
  * @param {!Object<string, number>} turns Whole turns about each axis.
+ * @param {number=} transfers Times one grab went straight into another.
  * @return {{base: number, multiplier: number}}
  */
-export function tally(grabs, turns) {
+export function tally(grabs, turns, transfers = 0) {
   const seen = new Map();
-  let points = 0;
+  let points = TRANSFER * transfers;
   for (const {key, held} of grabs) {
-    if (GRABS[key].drives) continue;
+    if (!GRABS[key].value) continue;
     const repeats = seen.get(key) || 0;
     seen.set(key, repeats + 1);
-    points += (GRABS[key].value + GRABS[key].perSecond * held) * REPEAT ** repeats;
+    const tweak = held >= TWEAK_TIME ? TWEAK_BONUS : 0;
+    points += (GRABS[key].value + GRABS[key].perSecond * held + tweak) * REPEAT ** repeats;
   }
   for (const [axis, n] of Object.entries(turns)) {
-    if (!n) continue;
+    if (!n || !SPINS[axis].value) continue;
     seen.set(axis, 1);
     points += SPINS[axis].value * n;
   }
+  if (turns.yaw && (turns.pitch || turns.back || turns.roll)) points += OFF_AXIS * turns.yaw;
   return {base: points, multiplier: 1 + VARIETY * Math.max(0, seen.size - 1)};
+}
+
+/**
+ * Names a jump's tricks: grabs held long enough are tweaked, and a spin
+ * mixed with a flip is a cork, with a roll a rodeo.
+ * @param {!Array<{key: string, held: number}>} grabs
+ * @param {!Object<string, number>} turns Whole turns about each axis.
+ * @param {number=} transfers Times one grab went straight into another.
+ * @return {!Array<string>}
+ */
+export function describe(grabs, turns, transfers = 0) {
+  const names = grabs.filter(({key}) => GRABS[key].value)
+      .map(({key, held}) => (held >= TWEAK_TIME ? 'Tweaked ' : '') + GRABS[key].name);
+  if (transfers) names.push(transfers > 1 ? `${transfers}x Transfer` : 'Transfer');
+  const off = turns.yaw && (turns.pitch ? 'pitch' : turns.back ? 'back' : turns.roll ? 'roll' : null);
+  for (const axis of Object.keys(SPINS)) {
+    if (!turns[axis] || axis === off || !SPINS[axis].value) continue;
+    names.push(axis === 'yaw' && off ? `${off === 'pitch' ? 'Cork' : 'Rodeo'} ${turns.yaw * 360}` :
+      SPINS[axis].name(turns[axis]));
+  }
+  return names;
+}
+
+/** @return {!Object<string, number>} A zero for every axis the kart turns about. */
+function zeroes() {
+  return Object.fromEntries(Object.keys(SPINS).map((axis) => [axis, 0]));
 }
 
 /** The tricks done in one stretch of air. */
@@ -115,14 +231,69 @@ export class Air {
     /** @type {!Array<{key: string, held: number}>} Grabs finished on this jump. */
     this.grabs = [];
     /** How far the kart has turned about each axis, in turns, signed. */
-    this.angle = {yaw: 0, pitch: 0, roll: 0, kick: 0};
+    this.angle = zeroes();
+    /** How fast it's turning about each axis, in turns a second. */
+    this.spin = zeroes();
+    /** How many times one grab has gone straight into another this jump. */
+    this.transfers = 0;
+    /** @type {!Object<string, ?number>} The whole turn each let-go axis is settling on, chosen as it's let go. */
+    this.goal = {};
+    /** Seconds in the air, and when a trick was last being worked. */
+    this.time = 0;
+    this.lastInput = -Infinity;
+    /** @type {!Array<{dir: string, time: number}>} Directions tapped this jump, for combos. */
+    this.taps = [];
+    /** @type {?Array<string>} The directions last held; null until the jump's first look. */
+    this.holding = null;
+    /** Whether up has been pressed since takeoff and is still held: the gas held off the lip isn't. */
+    this.upFresh = false;
   }
 
   /** Forgets the jump. */
   reset() {
     this.grab = null;
     this.grabs = [];
-    this.angle = {yaw: 0, pitch: 0, roll: 0, kick: 0};
+    this.angle = zeroes();
+    this.spin = zeroes();
+    this.transfers = 0;
+    this.goal = {};
+    this.time = 0;
+    this.lastInput = -Infinity;
+    this.taps = [];
+    this.holding = null;
+    this.upFresh = false;
+  }
+
+  /**
+   * Notes the directions held, counting each fresh press as a tap, whatever
+   * else is held: the gas held through a jump doesn't hide a steer. Whatever
+   * is held at takeoff isn't a tap.
+   * @param {!Array<string>} dirs From directions().
+   */
+  track(dirs) {
+    if (this.holding) {
+      for (const dir of dirs) if (!this.holding.includes(dir)) this.taps.push({dir, time: this.time});
+    }
+    this.upFresh = dirs.includes('U') && (this.upFresh || Boolean(this.holding && !this.holding.includes('U')));
+    this.holding = dirs;
+  }
+
+  /**
+   * The signature trick the last taps spell out, the longest that fits, if
+   * they came quickly enough. A combo, once used, is spent.
+   * @return {?string} A key of GRABS, or null.
+   */
+  combo() {
+    const spelled = Object.keys(COMBOS)
+        .filter((dirs) => {
+          const taps = this.taps.slice(-dirs.length);
+          return taps.length === dirs.length && taps.map((t) => t.dir).join('') === dirs &&
+            this.time - taps[0].time <= TAP_WINDOW * dirs.length;
+        })
+        .sort((a, b) => b.length - a.length)[0];
+    if (!spelled) return null;
+    this.taps = [];
+    return COMBOS[spelled];
   }
 
   /** @return {boolean} Whether anything is under way: a grab, or the kart turned. */
@@ -136,7 +307,12 @@ export class Air {
    * @return {boolean} Whether it started.
    */
   start(key) {
-    if (this.grab) return false;
+    if (this.grab?.back < 0) return false;
+    // Pressed again on the way back to the seat, it goes straight into the next grab.
+    if (this.grab) {
+      this.grabs.push({key: this.grab.key, held: this.grab.t});
+      this.transfers++;
+    }
     this.grab = {key, t: 0, back: -1};
     return true;
   }
@@ -151,6 +327,7 @@ export class Air {
    *     levels itself faster, so a landing is easier to get square.
    */
   update(dt, held, steer, down, pull = 0) {
+    this.time += dt;
     const g = this.grab;
     if (g && g.back < 0) {
       if (held) g.t += dt;
@@ -163,21 +340,42 @@ export class Air {
       }
     }
     const side = Math.abs(steer) > 0.3 ? Math.sign(steer) : 0;
-    const driven = new Set([down ? (side ? 'roll' : 'pitch') : side ? 'yaw' : null]);
-    const kicking = this.grab?.back < 0 && GRABS[this.grab.key].drives;
+    const up = this.upFresh && !down;
+    const driven = new Set([down ? (side ? 'roll' : 'pitch') : side ? 'yaw' : up ? 'back' : null]);
+    const on = this.grab;
+    const kicking = on?.back < 0 && on.t >= (GRABS[on.key].drivesFrom || 0) && GRABS[on.key].drives;
     if (kicking) driven.add(kicking);
+    if (side || down || up || this.grab?.back < 0) this.lastInput = this.time;
     for (const axis of Object.keys(SPINS)) {
       const a = this.angle[axis];
+      let v = this.spin[axis];
       if (driven.has(axis)) {
-        this.angle[axis] = a + (axis === 'pitch' || axis === 'kick' ? 1 : side) * SPINS[axis].rate * dt;
-        continue;
+        const want = (SPINS[axis].oneWay ? 1 : side) * SPINS[axis].rate;
+        v += Math.max(-SPIN_UP * dt, Math.min(SPIN_UP * dt, want - v));
+        this.goal[axis] = null;
+      } else {
+        // Let go, a turn glides on round or eases back, whichever is nearer,
+        // settling like a damped spring. Near the ground it settles harder.
+        // The goal is fixed as it's let go, so momentum can't carry it on
+        // into another turn.
+        if (this.goal[axis] == null) {
+          const turns = Math.abs(a);
+          const whole = Math.floor(turns);
+          this.goal[axis] = (turns - whole > CARRY ? whole + 1 : whole) * Math.sign(a);
+        }
+        const target = this.goal[axis];
+        const k = SETTLE * (1 + 3 * pull);
+        v += (k * k * (target - a) - 2 * k * v) * dt;
+        const most = SPINS[axis].rate * (1 + 3 * pull);
+        v = Math.max(-most, Math.min(most, v));
+        if (Math.abs(target - a) < 1e-3 && Math.abs(v) < 0.05) {
+          this.angle[axis] = target;
+          this.spin[axis] = 0;
+          continue;
+        }
       }
-      const step = SPINS[axis].rate * (1 + 2 * pull) * dt;
-      // Let go, a turn carries on round or unwinds, whichever is nearer.
-      const turns = Math.abs(a);
-      const whole = Math.floor(turns);
-      const target = (turns - whole > CARRY ? whole + 1 : whole) * Math.sign(a);
-      this.angle[axis] = Math.abs(target - a) <= step ? target : a + Math.sign(target - a) * step;
+      this.spin[axis] = v;
+      this.angle[axis] = a + v * dt;
     }
   }
 
@@ -195,33 +393,34 @@ export class Air {
    *     counted as they pass.
    */
   names() {
-    const named = ({key}) => !GRABS[key].drives;
-    const names = this.grabs.filter(named).map(({key}) => GRABS[key].name);
-    if (this.grab && named(this.grab)) names.push(GRABS[this.grab.key].name);
-    for (const axis of Object.keys(SPINS)) {
-      const n = Math.floor(Math.abs(this.angle[axis]) + SQUARE);
-      if (n) names.push(SPINS[axis].name(n));
-    }
-    return names;
+    const grabs = this.grab ? [...this.grabs, {key: this.grab.key, held: this.grab.t}] : this.grabs;
+    return describe(grabs, this.turnsSoFar(), this.transfers);
+  }
+
+  /** @return {!Object<string, number>} Whole turns about each axis so far, counted as they pass. */
+  turnsSoFar() {
+    const turns = {};
+    for (const axis of Object.keys(SPINS)) turns[axis] = Math.floor(Math.abs(this.angle[axis]) + SQUARE);
+    return turns;
   }
 
   /** @return {{base: number, multiplier: number}} What the tricks so far would score, landed now. */
   tally() {
     const grabs = this.grab ? [...this.grabs, {key: this.grab.key, held: this.grab.t}] : this.grabs;
-    const turns = {};
-    for (const axis of Object.keys(SPINS)) turns[axis] = Math.floor(Math.abs(this.angle[axis]) + SQUARE);
-    return tally(grabs, turns);
+    return tally(grabs, this.turnsSoFar(), this.transfers);
   }
 
   /**
    * Ends the jump. A landing is clean with the rider back in the seat, or
-   * nearly, and the kart within a little of square; anything else bails
-   * and scores nothing.
+   * nearly, and the kart within a little of square, or saved, set straight
+   * facing forward, if a little further off; anything else bails and scores
+   * nothing. Tricks worked right up to a clean landing are late,
+   * and worth more.
    * @return {{bailed: boolean, names: !Array<string>, points: number}} Names
    *     are of the tricks tried, bailed or not.
    */
   land() {
-    if (this.grab && this.returning >= 0.5) {
+    if (this.grab && this.returning >= SEATED) {
       this.grabs.push({key: this.grab.key, held: this.grab.t});
       this.grab = null;
     }
@@ -229,13 +428,20 @@ export class Air {
     let square = !this.grab;
     for (const axis of Object.keys(SPINS)) {
       const a = Math.abs(this.angle[axis]);
-      turns[axis] = Math.round(a);
-      if (Math.abs(a - turns[axis]) > SQUARE) square = false;
+      const whole = Math.round(a);
+      const off = Math.abs(a - whole);
+      // Square, it counts; a little further off, it's set straight and only
+      // the turns finished count; further still, it bails.
+      turns[axis] = off <= SQUARE ? whole : Math.floor(a);
+      if (off > FORGIVE) square = false;
     }
-    const names = this.grabs.filter(({key}) => !GRABS[key].drives).map(({key}) => GRABS[key].name)
-        .concat(Object.entries(turns).filter(([, n]) => n)
-        .map(([axis, n]) => SPINS[axis].name(n)));
-    const result = {bailed: !square, names, points: square ? score(this.grabs, turns) : 0};
+    const names = describe(this.grabs, turns, this.transfers);
+    let points = square ? score(this.grabs, turns, this.transfers) : 0;
+    if (points && this.time - this.lastInput < LATE) {
+      points *= LATE_BONUS;
+      names.push('Full');
+    }
+    const result = {bailed: !square, names, points};
     this.reset();
     return result;
   }

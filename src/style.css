@@ -1,9 +1,31 @@
+/* The display face, wide and black for every number, title and callout, as
+   on early-2000s extreme-sports HUDs. One variable file per style covers
+   every width and weight. */
 @font-face {
-  font-family: 'Russo One';
+  font-family: 'Saira';
   font-style: normal;
-  font-weight: 400;
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
   font-display: swap;
-  src: url(fonts/russo-one.woff2) format('woff2');
+  src: url(fonts/saira.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: 'Saira';
+  font-style: italic;
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: swap;
+  src: url(fonts/saira-italic.woff2) format('woff2');
+}
+
+/* The grade stamps' face: an airy classical italic. */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/cormorant-garamond-700-italic.woff2) format('woff2');
 }
 
 /* The title logo's lettering, by Numerosity on DaFont, free for any use. */
@@ -43,7 +65,7 @@
  * The look of an early-2000s extreme-sports racer on a 480i television.
  * Numbers and titles in a heavy slanted face with chrome or gold gradient
  * fills and hard black outlines; labels in a pixel face; nothing boxed on
- * the HUD; grimy navy menus with caution-tape swooshes, masking tape and
+ * the HUD; grimy navy menus with masking tape and
  * grain; an orange bar for whatever is selected; announcements stamped on;
  * and scanlines over everything.
  */
@@ -65,7 +87,10 @@
   --bailed: #ff3a2e;
   --cyan: #7ed0cc;
   --slant: 18px;
-  --display: 'Russo One', 'Arial Black', sans-serif;
+  --display: 'Saira', 'Arial Black', sans-serif;
+  /* Motion: a strong ease-out for anything entering or leaving, and an overshooting pop for punchy callouts. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-pop: cubic-bezier(0.2, 1.6, 0.4, 1);
   --wide: 'Silkscreen', 'Courier New', monospace;
   /* Gradient fills for numbers and titles, split at a hard horizon the way
      chrome lettering was airbrushed. */
@@ -93,8 +118,9 @@ body {
   background: #10141c;
   color: var(--value);
   font-family: var(--display);
+  font-stretch: 125%;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
@@ -171,10 +197,28 @@ button {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: 1fr auto auto;
+  grid-template-rows: 1fr auto;
   justify-items: center;
   padding: 0 24px 14px;
   background: linear-gradient(180deg, rgba(16, 20, 28, 0.1), rgba(16, 20, 28, 0.55));
+}
+
+/* In the menus, the title's logo docks in the top right corner over the
+   same campus, and its prompt and fine print fade away. */
+.title-screen.docked .logo {
+  position: fixed;
+  top: 28px;
+  right: 34px;
+  font-size: 0.3rem;
+}
+
+.title-screen.docked .press {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.title-screen .press {
+  transition: opacity 250ms ease, visibility 250ms;
 }
 
 /* A 2000s logo: heavy italic caps, a beveled red fill, a white keyline and a
@@ -183,6 +227,9 @@ button {
   align-self: center;
   margin: 0;
   font-family: 'Mayro Kart Retro', var(--display);
+  /* Every part of the logo is sized from this, so docking it in the menu's
+     corner is one change. */
+  font-size: clamp(0.5rem, 2vw, 1rem);
   font-style: normal;
   text-align: center;
   line-height: 1;
@@ -191,10 +238,10 @@ button {
 .logo-top {
   display: block;
   margin-bottom: 0.08em;
-  font-size: clamp(2.2rem, 7vw, 3.6rem);
+  font-size: 3.6em;
   font-weight: 400;
   letter-spacing: 0.04em;
-  -webkit-text-stroke: 8px var(--ink);
+  -webkit-text-stroke: 0.14em var(--ink);
   paint-order: stroke fill;
   transform: rotate(-3deg);
 }
@@ -203,7 +250,7 @@ button {
   position: relative;
   z-index: 0;
   display: inline-block;
-  font-size: clamp(6rem, 24vw, 12rem);
+  font-size: 12em;
   font-weight: 800;
   letter-spacing: 0.01em;
 }
@@ -238,27 +285,13 @@ button {
   transform: translate(0.02em, 0.03em);
 }
 
-.logo-sub {
-  display: block;
-  width: max-content;
-  margin: 0.5rem auto 0;
-  padding: 4px 30px;
-  font-family: var(--display);
-  font-size: clamp(1rem, 2.6vw, 1.5rem);
-  font-style: italic;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--label);
-  background: rgba(16, 20, 28, 0.82);
-  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
-}
-
 .press {
   margin: 0 0 18vh;
   font-family: var(--display);
+  font-stretch: 125%;
   font-size: 2rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   text-transform: uppercase;
   color: var(--gold);
   -webkit-text-stroke: 6px var(--ink);
@@ -310,17 +343,6 @@ button {
   }
 }
 
-.fineprint {
-  margin: 0;
-  font-family: var(--wide);
-  font-style: normal;
-  font-weight: 400;
-  font-size: 8px;
-  text-align: center;
-  color: rgba(255, 255, 255, 0.85);
-  text-shadow: 1px 1px 0 #000;
-}
-
 /* Menu screens: deep navy with a halftone, hazard-orange swooshes across
    the top and bottom, the logo repeated faintly, a list of dark stripes
    running off the left edge with a solid orange bar for the selection,
@@ -343,44 +365,72 @@ button {
     linear-gradient(90deg, rgba(20, 36, 65, 0.94) 0%, rgba(20, 36, 65, 0.82) 45%, rgba(20, 36, 65, 0.2) 100%);
 }
 
-.menu-screen::before,
-.menu-screen::after {
-  content: '';
-  position: absolute;
-  left: -5%;
-  right: -5%;
-  height: 22px;
+/* The main menu lets more of the campus show through on the right. */
+#menu {
   background:
     var(--grain),
-    repeating-linear-gradient(-45deg, var(--gold) 0 16px, #15161a 16px 32px);
-  border-top: 2px solid rgba(0, 0, 0, 0.6);
-  border-bottom: 2px solid rgba(0, 0, 0, 0.6);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
-  pointer-events: none;
+    linear-gradient(90deg, rgba(20, 36, 65, 0.92) 0%, rgba(20, 36, 65, 0.7) 34%, rgba(20, 36, 65, 0.15) 60%,
+      transparent 75%);
 }
 
-.menu-screen::before {
-  top: 14px;
-  transform: rotate(-1.2deg);
+/* Coming on screen, the heading, then each row of the list slide in from
+   the left, and the preview from the right. */
+@keyframes from-left {
+  from {
+    opacity: 0;
+    translate: -40% 0;
+  }
 }
 
-.menu-screen::after {
-  bottom: 12px;
-  transform: rotate(0.8deg);
+@keyframes from-right {
+  from {
+    opacity: 0;
+    translate: 30% 0;
+  }
 }
 
-.band {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 40px;
-  overflow: hidden;
-  white-space: nowrap;
-  font-family: var(--display);
-  font-size: 2.75rem;
-  font-style: italic;
-  letter-spacing: 0.04em;
-  color: rgba(255, 255, 255, 0.05);
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.menu-screen .heading,
+.menu-screen .help {
+  animation: from-left 250ms var(--ease-out) both;
+}
+
+.menu-list > * {
+  animation: from-left 250ms var(--ease-out) both;
+}
+
+.menu-list > :nth-child(1) {
+  animation-delay: 40ms;
+}
+
+.menu-list > :nth-child(2) {
+  animation-delay: 80ms;
+}
+
+.menu-list > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.menu-list > :nth-child(4) {
+  animation-delay: 160ms;
+}
+
+.menu-screen .help {
+  animation-delay: 180ms;
+}
+
+.preview {
+  animation: from-right 280ms var(--ease-out) 60ms both;
+}
+
+/* Opened often, mid-race: readable at once, faded in rather than slid. */
+.pause-keys {
+  animation: appear 150ms var(--ease-out) both;
 }
 
 .heading {
@@ -389,9 +439,10 @@ button {
   margin: 0 0 40px -70px;
   padding: 6px 54px 8px 70px;
   font-family: var(--display);
+  font-stretch: 125%;
   font-size: 2.3rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   text-transform: uppercase;
   background: var(--grain), linear-gradient(180deg, #3b7be0, var(--blue) 50%, #1a4590 52%, #2a63c4);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 5px 0 var(--select), 0 9px 0 rgba(0, 0, 0, 0.35);
@@ -409,7 +460,7 @@ button {
 .menu-list {
   display: grid;
   gap: 6px;
-  width: min(510px, calc(100% + 70px));
+  width: min(420px, calc(100% + 70px));
   margin-left: -70px;
 }
 
@@ -417,9 +468,10 @@ button {
   position: relative;
   padding: 9px 40px 10px 90px;
   font-family: var(--display);
+  font-stretch: 125%;
   font-size: 1.9rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   line-height: 1;
   text-align: left;
   text-transform: uppercase;
@@ -434,6 +486,8 @@ button {
   display: block;
   margin-top: 5px;
   font-family: var(--display);
+  font-stretch: 125%;
+  font-weight: 900;
   font-size: 0.95rem;
   text-transform: none;
   color: #8292a6;
@@ -474,7 +528,10 @@ body:not(.ready) .menu-list button {
   position: absolute;
   top: 150px;
   right: 70px;
-  width: min(520px, 42vw);
+  width: min(560px, 44vw);
+  padding: 22px 26px 18px;
+  background: var(--grain), rgba(4, 8, 18, 0.8);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.4);
 }
 
 .frame {
@@ -489,14 +546,15 @@ body:not(.ready) .menu-list button {
     linear-gradient(#08090c, #08090c) 0 0 / 100% 20px no-repeat,
     linear-gradient(#08090c, #08090c) 0 100% / 100% 20px no-repeat,
     rgba(6, 9, 14, 0.8);
+  position: relative;
   border: 3px solid #08090c;
   box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
   transform: rotate(-1deg);
 }
 
 /* Masking tape holding the preview up. */
-.preview::before,
-.preview::after {
+.frame::before,
+.frame::after {
   content: '';
   position: absolute;
   z-index: 1;
@@ -507,14 +565,14 @@ body:not(.ready) .menu-list button {
   clip-path: polygon(3% 0, 97% 4%, 100% 50%, 96% 100%, 2% 96%, 0 40%);
 }
 
-.preview::before {
+.frame::before {
   top: -8px;
   left: -34px;
   transform: rotate(-32deg);
 }
 
-.preview::after {
-  top: 290px;
+.frame::after {
+  bottom: 4px;
   right: -36px;
   transform: rotate(-28deg);
 }
@@ -565,8 +623,215 @@ body:not(.ready) .menu-list button {
 }
 
 .keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 24px;
+  align-items: center;
   margin: 0;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
+}
+
+/* The controls: short pixel labels beside keycaps. */
+.keys dt {
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--label);
+  text-shadow: var(--pixel-outline);
+}
+
+.keys dd {
+  display: flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 4px 7px 3px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  color: #15161a;
+  background: linear-gradient(180deg, #ffffff, #c4ccd6);
+  border: 2px solid var(--ink);
+  border-bottom-width: 4px;
+  border-radius: 4px;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+
+/* The pixel face has no arrows. */
+kbd.arrow {
+  font-family: 'Arial Black', 'Arial', sans-serif;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.touch-only {
+  display: none;
+}
+
+.touch .keys-only {
+  display: none;
+}
+
+.touch .touch-only {
+  display: block;
+}
+
+/* The tricks: headed sections of names beside their keys, two to a row. */
+.keys-head {
+  margin: 12px 0 7px;
+  padding-bottom: 3px;
+  font-family: var(--display);
+  font-stretch: 125%;
+  font-size: 1.25rem;
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  border-bottom: 3px solid var(--select);
+}
+
+.keys-head small {
+  margin-left: 8px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  color: var(--muted);
+}
+
+.trick-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 16px;
+  align-items: center;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.trick-list dd {
+  display: flex;
+  white-space: nowrap;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+}
+
+.trick-list kbd {
+  padding: 3px 6px 2px;
+  font-size: 14px;
+}
+
+/* Keys pressed together are joined by a plus; keys side by side are
+   pressed one after another. */
+.keys .plus,
+.trick-list .plus,
+.trick-list .or {
+  font-family: var(--wide);
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.trick-list dt {
+  white-space: nowrap;
+}
+
+
+/* The controls page: the keys on the left, the tricks on the right, in a
+   wider panel. */
+.pane[data-pane='controls'] {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 0 30px;
+  align-items: start;
+}
+
+.preview:has(> .pane[data-pane='controls']:not([hidden])) {
+  top: 104px;
+  width: min(820px, calc(100vw - 500px));
+}
+
+.column > .keys-head:first-child {
+  margin-top: 0;
+}
+
+/* About: a few lines and the credits. */
+.about p {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+
+.about .credits dd {
+  white-space: nowrap;
+}
+
+.about a {
+  color: var(--gold);
+}
+
+.about .credits {
+  gap: 4px 18px;
+  margin: 4px 0 14px;
+  font-size: 0.95rem;
+}
+
+/* The controls again, beside the pause menu. */
+.pause-keys {
+  position: absolute;
+  top: 110px;
+  right: 70px;
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 0 30px;
+  align-items: start;
+  width: min(820px, calc(100vw - 500px));
+  padding: 22px 30px;
+  background: var(--grain), rgba(4, 8, 18, 0.8);
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+/* A hint at the moment it's needed, until the player has the hang of it. */
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: 132px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 8px 24px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--grain), rgba(4, 8, 18, 0.75);
+  border-top: 3px solid var(--gold);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  text-shadow: 2px 2px 0 var(--ink);
+  transform: translateX(-50%);
+}
+
+.hint:empty {
+  display: none;
+}
+
+.touch .hint {
+  bottom: 236px;
+  white-space: normal;
+  max-width: 92vw;
 }
 
 .note {
@@ -605,9 +870,10 @@ body:not(.ready) .menu-list button {
   margin: 0 0 5px -70px;
   padding: 7px 36px 8px 86px;
   font-family: var(--display);
+  font-stretch: 125%;
   font-size: 1.45rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   background: var(--grain), linear-gradient(180deg, rgba(40, 50, 70, 0.7), rgba(4, 8, 18, 0.7) 50%, rgba(10, 14, 26, 0.7));
   clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
 }
@@ -652,8 +918,9 @@ body:not(.racing) .race-only {
 .location,
 .pause-button {
   font-family: var(--display);
+  font-stretch: 125%;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   -webkit-text-stroke: 7px var(--ink);
   paint-order: stroke fill;
   text-shadow: var(--hard);
@@ -661,18 +928,19 @@ body:not(.racing) .race-only {
 
 .pos {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top));
+  top: max(16px, env(safe-area-inset-top));
   left: 26px;
-  font-size: 5.6rem;
+  font-size: 4.2rem;
   line-height: 1;
 }
 
 .pos sup {
   position: relative;
-  top: -0.2em;
+  top: 0.12em;
   margin-left: 4px;
-  font-size: 0.42em;
+  font-size: 0.34em;
   vertical-align: top;
+  -webkit-text-stroke-width: 5px;
 }
 
 .pos #place-of {
@@ -687,7 +955,7 @@ body:not(.racing) .race-only {
 }
 
 .pos.pop {
-  animation: pop 300ms cubic-bezier(0.2, 1.6, 0.4, 1);
+  animation: pop 300ms var(--ease-pop);
 }
 
 @keyframes pop {
@@ -719,8 +987,7 @@ body:not(.racing) .race-only {
 .pos sup,
 .lap b,
 .readout .speed b,
-.readout .clock,
-.hype .word i {
+.readout .clock {
   color: transparent;
   background: var(--chrome);
   -webkit-background-clip: text;
@@ -734,8 +1001,7 @@ body:not(.racing) .race-only {
 .pos.p1 sup,
 .readout.boost .speed b,
 .tricks .points,
-.item,
-.hype .word i.on {
+.item {
   color: transparent;
   background: var(--gilt);
   -webkit-background-clip: text;
@@ -798,9 +1064,21 @@ body:not(.racing) .race-only {
   border-top: 7px solid transparent;
   border-bottom: 7px solid transparent;
   border-left: 14px solid var(--c);
-  filter: drop-shadow(1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink));
+  bottom: 0;
   transform: translateY(50%);
-  transition: bottom 120ms linear;
+  will-change: transform;
+}
+
+/* The ink outline: a slightly larger triangle behind, drawn once rather than filtered every frame. */
+.progress i::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: -9px;
+  z-index: -1;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-left: 18px solid var(--ink);
 }
 
 .progress i.you {
@@ -808,33 +1086,15 @@ body:not(.racing) .race-only {
   border-top-width: 10px;
   border-bottom-width: 10px;
   border-left-width: 20px;
-  filter: drop-shadow(2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 -2px 0 #fff);
   z-index: 1;
 }
 
-/* Drift charge: a strip of chevrons along the bottom that fills through
-   the spark colors as a drift charges, and drains while its boost runs. */
-.charge {
-  position: fixed;
-  left: 50%;
-  bottom: 22px;
-  display: flex;
-  gap: 4px;
-  padding: 5px 16px;
-  background: rgba(4, 8, 18, 0.55);
-  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
-  transform: translateX(-50%);
-}
-
-.charge i {
-  width: 22px;
-  height: 18px;
-  background: rgba(255, 255, 255, 0.18);
-  clip-path: polygon(0 0, 55% 0, 100% 50%, 55% 100%, 0 100%, 45% 50%);
-}
-
-.charge i.on {
-  background: var(--c);
+.progress i.you::before {
+  left: -23px;
+  top: -13px;
+  border-top-width: 13px;
+  border-bottom-width: 13px;
+  border-left: 26px solid #fff;
 }
 
 .item {
@@ -903,9 +1163,8 @@ body:not(.racing) .race-only {
 }
 
 /* Hype meter: a tall stack of chevron cells up the right edge, yellow at
-   the bottom through orange to red at the top, with the word above it
-   lighting a letter a quarter at a time. Full, the orb on top pulses and
-   the cells flash while hype mode drains them. */
+   the bottom through orange to red at the top. Full, the cells flash while
+   hype mode drains them. */
 .hype {
   position: fixed;
   right: 34px;
@@ -936,10 +1195,6 @@ body:not(.racing) .race-only {
   clip-path: polygon(0 100%, 50% 50%, 100% 100%, 100% 50%, 50% 0, 0 50%);
 }
 
-.hype.full span i {
-  animation: hype-flash 0.25s steps(2) infinite;
-}
-
 .hype span i.on {
   opacity: 1;
   background: #d4b81e;
@@ -953,59 +1208,172 @@ body:not(.racing) .race-only {
   background: #ff3a2e;
 }
 
-@keyframes hype-flash {
-  50% {
-    filter: brightness(1.6);
+/* Full and waiting to be set off: the cells turn rainbow and cycle, the
+   meter pulses, an F keycap blinks beneath it, and the screen's edges glow
+   in the same colors. The rainbow turns through a registered custom
+   property rather than a filter, so nothing is repainted but the cells. */
+@property --spin {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.hype-ready .hype,
+.hype.full {
+  animation: hype-spin 1.2s linear infinite;
+}
+
+@keyframes hype-spin {
+  to {
+    --spin: 360deg;
   }
 }
 
-.hype .word {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 8px;
-  font-family: var(--display);
-  font-size: 1.9rem;
-  font-style: italic;
-  font-weight: 400;
-  line-height: 0.9;
-  -webkit-text-stroke: 5px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: var(--hard);
+.hype .ready {
+  display: none;
+  margin-top: 10px;
+  text-align: center;
 }
 
-.hype .word i {
-  color: #6d7c88;
-  font-style: inherit;
+.hype-ready .hype .ready {
+  display: block;
+  animation: blink 0.5s steps(2) infinite;
 }
 
-.hype .word i.on {
-  color: var(--gold);
+.hype-ready .hype span {
+  border-color: #fff;
+  animation: hype-pulse 0.45s ease-in-out infinite alternate;
 }
 
-.hype.full .word i {
-  color: #ff3a2e;
-  animation: hype-flash 0.3s steps(2) infinite;
+.hype-ready .hype span i,
+.hype.full span i.on {
+  opacity: 1;
+  background: hsl(calc(var(--n) * 24deg + var(--spin)) 100% 60%);
 }
 
-.hype .orb {
-  order: -1;
-  width: 30px;
-  height: 30px;
-  margin-bottom: 6px;
-  background: radial-gradient(circle at 35% 30%, #ffffff, #9aa7b2 35%, #3a434c 100%);
-  border: 2px solid var(--ink);
-  border-radius: 50%;
-}
-
-.hype.full .orb {
-  background: radial-gradient(circle at 35% 30%, #fff3c0, #ff5a2e 40%, #8a0d0d 100%);
-  animation: orb 0.5s ease-in-out infinite alternate;
-}
-
-@keyframes orb {
+@keyframes hype-pulse {
   to {
-    transform: scale(1.25);
+    transform: scale(1.08);
+    box-shadow: 0 0 22px rgba(255, 255, 255, 0.8);
+  }
+}
+
+/* Set off: the meter swells white and a ring bursts out of it; then, while
+   hype mode runs, the rainbow keeps flowing up the cells as they drain from
+   the top, blinking as the last of it runs out. */
+.hype.full span {
+  border-color: #fff;
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.55), 3px 3px 0 rgba(0, 0, 0, 0.5);
+}
+
+.hype.ignite span {
+  animation: hype-ignite 0.6s var(--ease-out);
+}
+
+.hype.ignite span i.on {
+  animation: cell-ignite 0.6s ease-out;
+}
+
+.hype::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+  border: 4px solid #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hype.ignite::after {
+  animation: hype-burst 0.6s ease-out;
+}
+
+.hype.ending span i.on {
+  animation: hype-blink 0.24s steps(2) infinite;
+}
+
+@keyframes hype-ignite {
+  0% {
+    transform: scale(1.3);
+    box-shadow: 0 0 60px #fff;
+  }
+}
+
+@keyframes cell-ignite {
+  0%,
+  30% {
+    background: #fff;
+  }
+}
+
+@keyframes hype-burst {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9, 1.25);
+  }
+}
+
+@keyframes hype-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The screen's edges glow in a fixed rainbow; only the glow's opacity
+   moves, which the compositor handles without repainting the screen. */
+.hype-glow {
+  position: fixed;
+  inset: 0;
+  display: none;
+  background: conic-gradient(from 0deg, #ff3f8e, #ffd84a, #6dff4a, #4ad8ff, #9a6bff, #ff3f8e);
+  -webkit-mask: radial-gradient(ellipse at center, transparent 58%, #000 100%);
+  mask: radial-gradient(ellipse at center, transparent 58%, #000 100%);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.hype-ready .hype-glow {
+  display: block;
+  animation: hype-glow 0.9s ease-in-out infinite alternate;
+}
+
+.hype-ignite .hype-glow {
+  display: block;
+  animation: glow-ignite 0.7s ease-out forwards;
+}
+
+@keyframes hype-glow {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0.85;
+  }
+}
+
+@keyframes glow-ignite {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+.hype-ready .pad button[data-touch='hype'] {
+  background: #ff3f8e;
+  animation: hype-rainbow 1.2s linear infinite;
+}
+
+@keyframes hype-rainbow {
+  to {
+    filter: hue-rotate(360deg);
   }
 }
 
@@ -1016,7 +1384,7 @@ body:not(.racing) .race-only {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 64px;
+  bottom: 30px;
   text-align: center;
   white-space: nowrap;
 }
@@ -1030,6 +1398,8 @@ body:not(.racing) .race-only {
 .tricks .points {
   margin-top: 4px;
   font-family: var(--display);
+  font-stretch: 125%;
+  font-weight: 900;
   font-size: 2.6rem;
   font-style: italic;
 }
@@ -1060,95 +1430,47 @@ body:not(.racing) .race-only {
 }
 
 .tricks.pop[data-kind='landed'] {
-  animation: pop 320ms cubic-bezier(0.2, 1.6, 0.4, 1);
+  animation: pop 320ms var(--ease-pop);
 }
 
 .tricks.pop[data-kind='bailed'] {
-  animation: shatter 1.3s ease-in forwards;
+  animation: shatter 0.8s var(--ease-out) forwards;
 }
 
 @keyframes shatter {
   0%,
-  8%,
-  16% {
+  10%,
+  20% {
     transform: translateX(-6px);
   }
-  4%,
-  12% {
+  5%,
+  15% {
     transform: translateX(6px);
   }
-  60% {
+  55% {
     opacity: 1;
-    letter-spacing: normal;
+    transform: scaleX(1);
     filter: none;
   }
   100% {
     opacity: 0;
-    letter-spacing: 0.4em;
+    transform: scaleX(1.3);
     filter: blur(2px);
   }
 }
 
-/* Callouts: what earned a boost is stamped on at the top, in its color;
-   everything else slides in on a band from the left edge; big words slam
+/* Callouts: news slides in on a band from the left edge; big words slam
    onto the middle of the screen. */
-.pill {
-  position: fixed;
-  top: 96px;
-  left: 0;
-  right: 0;
-  font-family: var(--display);
-  font-size: 2.5rem;
-  font-style: italic;
-  font-weight: 400;
-  text-align: center;
-  text-transform: uppercase;
-  white-space: nowrap;
-  opacity: 0;
-}
-
-.pill span {
-  color: transparent;
-  background: linear-gradient(180deg, #ffffff 0%, var(--boost, var(--gold)) 46%,
-    color-mix(in srgb, var(--boost, var(--gold)), #000 38%) 54%, var(--boost, var(--gold)) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  filter: var(--outline);
-}
-
-.pill.show {
-  animation: stamp 1.3s ease-out forwards;
-}
-
-@keyframes stamp {
-  0% {
-    opacity: 0;
-    transform: scale(1.7) rotate(-4deg);
-  }
-  10% {
-    opacity: 1;
-    transform: scale(0.94) rotate(-2deg);
-  }
-  16%,
-  75% {
-    opacity: 1;
-    transform: scale(1) rotate(-2deg);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1) rotate(-2deg);
-  }
-}
-
 .ticker {
   position: fixed;
   left: 0;
   top: 64%;
   padding: 8px 80px 8px 30px;
   font-family: var(--display);
+  font-stretch: 125%;
   font-size: 1.35rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   color: #fff;
   background: var(--grain), linear-gradient(90deg, rgba(20, 36, 65, 0.95) 60%, transparent);
   border-top: 3px solid var(--gold);
@@ -1202,22 +1524,178 @@ body:not(.racing) .race-only {
   font-size: clamp(3.4rem, 11vw, 7rem);
   text-transform: uppercase;
   opacity: 0;
+  will-change: transform, opacity;
 }
 
+/* A landing's grade is set in an airy classical italic, so Godlike and Ascendant read as heavenly. */
+.flyin:not([data-grade='0']) {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 700;
+  font-stretch: normal;
+}
+
+/* Its strokes are finer than Saira's, so a thinner outline leaves the fill showing. */
+.flyin:not([data-grade='0']) span {
+  -webkit-text-stroke-width: 8px;
+}
+
+.flyin:not([data-grade='0']) span::after {
+  -webkit-text-stroke-width: 3px;
+}
+
+/* Outlined with strokes, not stacked drop-shadow filters: those re-rendered
+   the whole word every frame of the slam and stalled the GPU. The span draws
+   the ink outline and shadow; its copy on top the select ring and chrome. */
 .flyin span {
+  position: relative;
+  display: inline-block;
+  color: transparent;
+  -webkit-text-stroke: 12px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
+}
+
+.flyin span::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 0;
   color: transparent;
   background: var(--chrome);
   -webkit-background-clip: text;
   background-clip: text;
-  -webkit-text-stroke: 0;
+  -webkit-text-stroke: 6px var(--select);
   text-shadow: none;
-  filter: drop-shadow(3px 0 0 var(--select)) drop-shadow(-3px 0 0 var(--select)) drop-shadow(0 3px 0 var(--select))
-    drop-shadow(0 -3px 0 var(--select)) drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink))
-    drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)) drop-shadow(6px 6px 0 rgba(0, 0, 0, 0.45));
+}
+
+.flyin[data-grade='3'] span::after,
+.flyin[data-grade='4'] span::after,
+.flyin[data-grade='5'] span::after,
+.flyin[data-grade='6'] span::after {
+  background: linear-gradient(90deg, #ff3f8e, #ffd84a, #6dff4a, #7ed0cc, #9a6bff, #ff3f8e) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: rainbow-slide 0.9s linear infinite;
+}
+
+@keyframes rainbow-slide {
+  to {
+    background-position: 300% 0;
+  }
+}
+
+.flyin[data-grade='4'],
+.flyin[data-grade='5'] {
+  font-size: clamp(3.8rem, 12.5vw, 8rem);
+}
+
+
+/* A landing's grade slams in fast, holds just long enough to read, and is gone. */
+.flyin.show:not([data-grade='0']) {
+  animation: grade-stamp 1.2s var(--ease-out) forwards;
+}
+
+.flyin.show[data-grade='5'] {
+  animation: grade-stamp 1.2s var(--ease-out) forwards, quake 0.08s linear 0.15s 8;
+}
+
+/* Ascendant, past Godlike: bigger, haloed, the rainbow racing, and the
+   quake running the whole time it's up. */
+.flyin[data-grade='6'] {
+  font-size: clamp(4.2rem, 14vw, 9rem);
+}
+
+/* The halo: a golden ring floating over the word, and a glowing burst with
+   rays turning slowly behind it. Both move on their own layers, so the word
+   isn't repainted. */
+.flyin[data-grade='6']::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 6.5em;
+  height: 6.5em;
+  margin: -3.25em 0 0 -3.25em;
+  background: radial-gradient(circle, rgba(255, 251, 224, 0.55) 0 14%, rgba(255, 216, 74, 0.4) 28%,
+      rgba(255, 63, 142, 0.2) 44%, transparent 62%),
+    repeating-conic-gradient(rgba(255, 246, 194, 0.32) 0 8deg, transparent 8deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 30%, transparent 62%);
+  mask: radial-gradient(circle, #000 30%, transparent 62%);
+  transform: scaleY(0.5);
+  animation: halo-spin 6s linear infinite;
+  will-change: transform;
+}
+
+.flyin[data-grade='6']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -0.42em;
+  width: 2.6em;
+  height: 0.5em;
+  margin-left: -1.3em;
+  border: 0.08em solid #f2cf3a;
+  border-radius: 50%;
+  box-shadow: 0 0 0.12em rgba(255, 243, 168, 0.6);
+  animation: halo-bob 0.9s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes halo-bob {
+  to {
+    transform: translateY(-0.12em);
+  }
+}
+
+@keyframes halo-spin {
+  from {
+    transform: scaleY(0.5) rotate(0deg);
+  }
+  to {
+    transform: scaleY(0.5) rotate(360deg);
+  }
+}
+
+.flyin[data-grade='6'] span::after {
+  animation-duration: 0.45s;
+}
+
+.flyin.show[data-grade='6'] {
+  animation: grade-stamp 1.2s var(--ease-out) forwards, quake 0.06s linear 0.15s 20;
+}
+
+@keyframes quake {
+  50% {
+    translate: 4px -3px;
+  }
 }
 
 .flyin.show {
-  animation: slam 1.4s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+  animation: slam 1.4s var(--ease-out) forwards;
+}
+
+
+@keyframes grade-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.8) rotate(-4deg);
+  }
+  7% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-4deg);
+  }
+  /* Held, then gone fast from the first frame of its exit, with no faint tail. */
+  12%,
+  88% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+    animation-timing-function: var(--ease-out);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-0.35em) scale(1.2) rotate(-4deg);
+  }
 }
 
 @keyframes slam {
@@ -1276,8 +1754,9 @@ body:not(.racing) .race-only {
   position: fixed;
   left: 50%;
   font-family: var(--display);
+  font-stretch: 125%;
   font-style: italic;
-  font-weight: 400;
+  font-weight: 900;
   text-transform: uppercase;
   white-space: nowrap;
   -webkit-text-stroke: 6px var(--ink);
@@ -1315,8 +1794,35 @@ body:not(.racing) .pause-button {
   top: max(18px, env(safe-area-inset-top));
 }
 
-body:not(.racing) .charge {
-  bottom: 22px;
+/* With a keyboard, Esc pauses; the button is only for touch, where it's a
+   two-bar pause icon rather than a word. Its text stays for screen readers. */
+body:not(.touch) .pause-button {
+  display: none;
+}
+
+.touch .pause-button {
+  width: 34px;
+  height: 34px;
+  font-size: 0;
+}
+
+.touch .pause-button::before,
+.touch .pause-button::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  width: 9px;
+  height: 24px;
+  background: #fff;
+  box-shadow: var(--pixel-outline);
+}
+
+.touch .pause-button::before {
+  left: 6px;
+}
+
+.touch .pause-button::after {
+  right: 6px;
 }
 
 /* Touch */
@@ -1346,6 +1852,8 @@ body:not(.racing) .charge {
   width: 74px;
   height: 74px;
   font-family: var(--display);
+  font-stretch: 125%;
+  font-weight: 900;
   font-size: 1.3rem;
   font-style: italic;
   text-transform: uppercase;
@@ -1374,7 +1882,7 @@ body:not(.racing) .charge {
 }
 
 .touch .pos {
-  font-size: 3.8rem;
+  font-size: 3rem;
 }
 
 .touch .lap {
@@ -1389,10 +1897,6 @@ body:not(.racing) .charge {
 
 .touch .tricks {
   bottom: 150px;
-}
-
-.touch .charge {
-  bottom: 108px;
 }
 
 .touch .item {
@@ -1445,7 +1949,7 @@ body:not(.racing) .charge {
   }
 
   .preview,
-  .band,
+  .pause-keys,
   .help {
     display: none;
   }
