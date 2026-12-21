@@ -1568,6 +1568,7 @@ body:not(.racing) .race-only {
   text-shadow: none;
 }
 
+.flyin[data-grade='hype'] span::after,
 .flyin[data-grade='3'] span::after,
 .flyin[data-grade='4'] span::after,
 .flyin[data-grade='5'] span::after,

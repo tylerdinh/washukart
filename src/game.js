@@ -698,7 +698,8 @@ function playerEvents(events) {
       learn('charged');
       play('hype');
       state.shake = Math.max(state.shake, 0.7);
-      flash('Hype!', 1.2);
+      // Stamped like a top grade: the same lettering and rainbow.
+      flash('Hype!', GRADE_STAMP, 'hype');
       sparkle(k);
     } else if (e.startsWith('turbo')) {
       learn('drift');
@@ -884,14 +885,15 @@ function ledTime(t) {
 
 /** @return {boolean} Whether a landing's grade is still stamped on screen. */
 function stamped() {
-  return state.messageTimer > 0 && $('message').dataset.grade !== '0';
+  return state.messageTimer > 0 && !['0', 'hype'].includes($('message').dataset.grade);
 }
 
 /**
  * Shows a big message in the middle of the screen.
  * @param {string} text
  * @param {number=} seconds
- * @param {number=} grade A trick grade, 1 to 6, which styles the message: the higher, the louder.
+ * @param {(number|string)=} grade A trick grade, 1 to 6, which styles the message: the higher, the
+ *     louder; or 'hype', stamped like a top grade.
  */
 function flash(text, seconds = 1.4, grade = 0) {
   $('message').dataset.grade = String(grade);
