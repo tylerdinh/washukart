@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#a9cfe6">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
   <link rel="stylesheet" href="src/style.css">
-  <link rel="preload" href="src/fonts/russo-one.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="src/fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="src/fonts/mayro-kart-retro.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="src/fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="src/fonts/dseg7-classic-bold-italic.woff2" as="font" type="font/woff2" crossorigin>
@@ -56,6 +56,7 @@
       <button id="play-sky" data-pane="sky">Sky Circuit</button>
       <button id="play-free" data-pane="free">Free Drive</button>
       <button id="show-controls" data-pane="controls">Controls</button>
+      <button id="show-tricks" data-pane="tricks">Tricks</button>
       <button id="show-about" data-pane="about">About</button>
     </nav>
     <div class="preview">
@@ -79,22 +80,12 @@
             <dt>Drift</dt><dd>Hold <kbd>Enter</kbd> and steer</dd>
             <dt>Hype</dt><dd><kbd>F</kbd> when full</dd>
             <dt>Item</dt><dd><kbd>Shift</kbd></dd>
-            <dt>Reset</dt><dd><kbd>R</kbd></dd>
             <dt>Pause</dt><dd><kbd>Esc</kbd></dd>
             <dt class="keys-only">Hold</dt><dd class="keys-only">hold keys to keep tricking</dd>
             <dt class="keys-only">A + B</dt><dd class="keys-only">press at the same time</dd>
             <dt class="keys-only">A B</dt><dd class="keys-only">press one after another</dd>
           </dl>
           <p class="note touch-only">Touch: the kart drives itself, Drift is the trick button in the air, and Hype sets off hype mode when full. In hype mode, any trick is a signature one.</p>
-          <h3 class="keys-head">Tricks <small>spins and flips</small></h3>
-          <dl class="trick-list">
-            <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-            <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
-            <dt>Backflip</dt><dd><kbd class="arrow">↑</kbd></dd>
-            <dt>Barrel Roll</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-            <dt>Cork</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd></dd>
-            <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-          </dl>
         </div>
         <div class="column">
           <h3 class="keys-head">Tricks <small>grabs</small></h3>
@@ -105,10 +96,17 @@
             <dt>Lazy Boy</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
             <dt>Heel Clicker</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
             <dt>Nac-Nac</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">→</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Cliffhanger</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Cordova</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
+            <dt>Rock Solid</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd class="arrow">→</kbd><span class="plus">+</span><kbd>Enter</kbd></dd>
             <dt>Tweak</dt><dd>hold a grab long</dd>
             <dt>Transfer</dt><dd><kbd>Enter</kbd> <kbd>Enter</kbd></dd>
             <dt>Full</dt><dd>tricking at touchdown</dd>
           </dl>
+        </div>
+      </div>
+      <div class="pane" data-pane="tricks" hidden>
+        <div class="column">
           <h3 class="keys-head">Tricks <small>hype mode</small></h3>
           <dl class="trick-list">
             <dt>Ursa Major</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd></dd>
@@ -117,7 +115,28 @@
             <dt>Bearnado</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd>Enter</kbd></dd>
             <dt>Polar Star</dt><dd><kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
             <dt>Bearly Hanging</dt><dd><kbd class="arrow">→</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+            <dt>Handlebear</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+            <dt>Bear Hug</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
+            <dt>Orbearit</dt><dd><kbd class="arrow">←</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+            <dt>Teddy Body</dt><dd><kbd class="arrow">→</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
+            <dt>Red Bearon</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
+          </dl>
+        </div>
+        <div class="column">
+          <h3 class="keys-head">Tricks <small>ascendant</small></h3>
+          <dl class="trick-list">
             <dt>Unbearable</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">←</kbd> <kbd>Enter</kbd></dd>
+            <dt>Bear's Den</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">←</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">→</kbd> <kbd>Enter</kbd></dd>
+            <dt>Salmon Run</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd>Enter</kbd></dd>
+          </dl>
+          <h3 class="keys-head">Tricks <small>spins and flips</small></h3>
+          <dl class="trick-list">
+            <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
+            <dt>Backflip</dt><dd><kbd class="arrow">↑</kbd></dd>
+            <dt>Barrel Roll</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Cork</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd></dd>
+            <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
           </dl>
         </div>
       </div>
@@ -126,6 +145,7 @@
         <p>Created by Tyler Dinh (<a href="https://tylerdinh.github.io/" target="_blank" rel="noopener">https://tylerdinh.github.io/</a>).</p>
         <dl class="facts credits">
           <dt>Music</dt><dd><a href="https://flowerheadmusic.itch.io/somewhat-good-karts" target="_blank" rel="noopener">Somewhat Good: Karts</a> by FlowerheadVGM</dd>
+          <dt>Sound</dt><dd><a href="https://soundeffect-lab.info/" target="_blank" rel="noopener">Sound Effect Lab</a></dd>
           <dt>Map</dt><dd id="about-map"></dd>
           <dt>Elevation</dt><dd id="about-terrain"></dd>
           <dt>Type</dt><dd>Saira, Cormorant Garamond, Silkscreen, DSEG7, Numerosity</dd>
@@ -156,7 +176,6 @@
     <div class="flyin" id="message" role="status" aria-live="assertive"></div>
     <div class="lights" id="lights" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="banner wrong-way" id="wrong-way" hidden>Wrong way</div>
-    <div class="banner off-course" id="off-course" hidden>Off course. Follow the arrows, or press R.</div>
     <button class="pause-button" id="pause-button">Pause</button>
   </div>
 

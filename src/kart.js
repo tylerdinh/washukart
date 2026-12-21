@@ -34,6 +34,14 @@ const TRICK_BOOST = {base: 0.45, perPoint: 0.35, most: 2.4};
 export const DRIFT_TIERS = [0.7, 1.45, 2.3];
 const DRIFT_BOOSTS = [0.55, 0.95, 1.5];
 export const SPARK_COLORS = ['#ffd84a', '#ff8a2a', '#ff3f8e'];
+/**
+ * How a drift turns, in radians a second: a base rate, and how much the
+ * stick tightens or widens it, from a gentle sweep out to no sharper than
+ * full steering at speed. How far the back steps out, as a fraction of
+ * speed, and how quickly the slide settles, per second.
+ */
+const DRIFT_TURN = {base: 1.15, steer: 0.55};
+const DRIFT_SLIDE = {share: 0.12, settle: 6};
 /** After a hop lands, how long a steer can still start a drift. */
 const DRIFT_WINDOW = 0.25;
 /**
@@ -44,12 +52,24 @@ const CHAIN_GAP = 0.8;
 const CHAIN_BONUS = 0.12;
 const CHAIN_MOST = 4;
 /** Hype earned by each drift-boost tier, and by each point of tricks. */
-const DRIFT_HYPE = [0.04, 0.07, 0.1];
-const TRICK_HYPE = 0.12;
+const DRIFT_HYPE = [0.02, 0.035, 0.05];
+const TRICK_HYPE = 0.06;
 /** Hype earned per second grinding a rail. */
-const GRIND_HYPE = 0.12;
+const GRIND_HYPE = 0.06;
 /** A small boost for landing a jump square, tricks or not. */
 const CLEAN_LANDING = 0.35;
+/**
+ * How far ahead of the kart's middle its steering wheel stands, over the
+ * column the Handlebear whips the kart round, and which way the wheel faces.
+ */
+const STEERING_COLUMN = 0.52;
+const STEERING_FACING = Math.PI / 2 - 0.4;
+/**
+ * Seconds a rider takes to arc into a grab from wherever it was, and how
+ * high the arc lifts, per meter it travels along the kart and at most.
+ */
+const ENTRY_TIME = 0.3;
+const ENTRY_LIFT = {per: 0.45, most: 1};
 /** Height above the ground, in meters, from which a falling kart starts to level itself. */
 const LEVEL_HEIGHT = 2.6;
 /** Seconds of boost a full hype meter gives, and the most it can stretch to. */
@@ -57,7 +77,7 @@ export const HYPE_TIME = 6;
 const HYPE_MOST = 9;
 /** Extra boost, in seconds, and hype for each grade a landing earns. */
 const GRADE_BOOST = 0.3;
-const GRADE_HYPE = 0.03;
+const GRADE_HYPE = 0.015;
 /** Sparkles a second thrown off a kart doing tricks, and the more in hype mode. */
 const SPARKLES = 30;
 const HYPE_SPARKLES = 45;
@@ -191,19 +211,25 @@ export class Kart {
     /**
      * What happened this step, for sound, camera and HUD: hop, land, drift,
      * tier, turbo1 to turbo3 (a drift boost of that tier), boost, bonk, spin,
-     * trickstart, trick (a clean landing with tricks; see landed), bail
+     * trickstart, trickdone (a trick registering mid-air), trick (a clean
+     * landing with tricks; see landed), bail
      * (landing mid-trick), charged (the meter filling), hype (hype mode
      * starting), grind (onto a rail), smash (through a barricade or a
      * tree), spring (popped up by a spring pad), hoop (flown through a
      * hoop) and shoved (hype stolen by a rival).
      */
     this.events = [];
+    /** Tricks registered so far on the jump under way, from Air.done(). */
+    this.tricksDone = 0;
+    /** @type {?Object} The rider's pose as its latest grab began, which it arcs away from. */
+    this.entryFrom = null;
     /** @type {?Object} Particles to emit into, if any. */
     this.particles = null;
     this.rider = new Rider(character);
     this.mesh = buildKartMesh(character, this.rider.root);
     this.rig = this.mesh.getObjectByName('rig');
     this.mount = this.mesh.getObjectByName('mount');
+    this.steering = this.mesh.getObjectByName('steering');
     this.flames = this.mesh.getObjectByName('flames');
     this.shadow = this.mesh.getObjectByName('shadow');
     this.body = this.mesh.getObjectByName('body');
@@ -394,7 +420,8 @@ export class Kart {
     let yawRate;
     if (this.drifting) {
       // Locked into the drift's direction: steering tightens or widens it.
-      yawRate = this.drifting * (1.25 + 0.85 * this.steer * this.drifting) * Math.min(1, f / 12);
+      const line = DRIFT_TURN.base + DRIFT_TURN.steer * this.steer * this.drifting;
+      yawRate = this.drifting * line * Math.min(1, f / 12);
     } else {
       const speedFactor = Math.min(1, Math.abs(f) / 5) * (1 - 0.3 * Math.min(1, Math.abs(f) / MAX_SPEED));
       // A little steering in the air, so hops can line up a drift.
@@ -412,8 +439,8 @@ export class Kart {
 
     if (this.drifting) {
       // The back steps out: the kart slides toward the outside of the turn.
-      const target = this.drifting * f * 0.2;
-      lateral += (target - lateral) * (1 - Math.exp(-3 * dt));
+      const target = this.drifting * f * DRIFT_SLIDE.share;
+      lateral += (target - lateral) * (1 - Math.exp(-DRIFT_SLIDE.settle * dt));
     } else {
       lateral *= Math.exp(-GRIP * dt);
     }
@@ -488,10 +515,19 @@ export class Kart {
       // In hype mode, two quick taps before the press call a signature trick;
       // with no way to tap, any press does.
       const combo = pressed && this.hyped ? this.air.combo() || (input.freestyle ? anyCombo() : null) : null;
-      if (pressed && this.air.start(combo || chooseGrab(steerIn, down))) this.events.push('trickstart');
+      const grab = combo || chooseGrab(steerIn, down, this.air.upFresh);
+      if (pressed && this.air.start(grab)) {
+        this.events.push('trickstart');
+        this.entryFrom = {...this.rider.pose};
+      }
       const height = this.y - this.lastGround;
       const pull = this.vy < 0 ? Math.max(0, Math.min(1, 1 - height / LEVEL_HEIGHT)) : 0;
       this.air.update(dt, input.drift, steerIn, down, pull);
+      const done = this.air.done();
+      if (done > this.tricksDone) this.events.push('trickdone');
+      this.tricksDone = done;
+    } else {
+      this.tricksDone = 0;
     }
     if (pressed && this.grounded && !spinning && f > 5) {
       this.vy = HOP_SPEED;
@@ -741,11 +777,24 @@ export class Kart {
     this.tilt.pitch += ((tilt ? tilt[0] * tweak : 0) - this.tilt.pitch) * ease;
     this.tilt.roll += ((tilt ? tilt[1] * tweak : 0) - this.tilt.roll) * ease;
     const turn = Math.PI * 2;
-    this.rig.rotation.set((shown.roll + shown.kick) * turn + this.tilt.roll, (shown.yaw + shown.star + shown.whip) * turn,
-        -(shown.pitch + shown.tornado - shown.back) * turn + this.tilt.pitch);
-    // Leapt clear of the kart, the rider stays above it as it kickflips or tumbles beneath.
-    this.mount.rotation.x = -shown.kick * turn;
-    this.mount.rotation.z = shown.tornado * turn;
+    const whip = shown.tailwhip * turn;
+    this.rig.rotation.set((shown.roll + shown.kick + shown.twirl + shown.prop) * turn + this.tilt.roll,
+        (shown.yaw + shown.star + shown.whip) * turn + whip,
+        -(shown.pitch + shown.tornado - shown.back + shown.dive - shown.loop - shown.tumble) * turn + this.tilt.pitch);
+    // Leapt clear of the kart, or running on it, the rider stays upright as it flips or rolls beneath.
+    this.mount.rotation.x = -(shown.kick + shown.twirl) * turn;
+    this.mount.rotation.y = -whip;
+    this.mount.rotation.z = (shown.tornado - shown.tumble) * turn;
+    // The Handlebear whips the kart round its steering column, not its middle,
+    // so the kart is shifted to keep the column still, and the rider, handstanding
+    // on the wheel, is shifted back to stay put. The wheel turns free on its
+    // column, staying in the rider's paws.
+    this.steering.rotation.y = STEERING_FACING - whip;
+    const sideways = STEERING_COLUMN * Math.sin(whip);
+    const along = STEERING_COLUMN * (1 - Math.cos(whip));
+    this.rig.position.set(along, RIG_HEIGHT, sideways);
+    this.mount.position.set(-(along * Math.cos(whip) - sideways * Math.sin(whip)), RIG_HEIGHT,
+        -(along * Math.sin(whip) + sideways * Math.cos(whip)));
     // Out of a whirling grab, the rider turns back the short way to wherever it's heading, so held
     // half turns, such as a handstand's, stay put. A bail's tumble unwinds itself.
     const target = this.riderPose(time);
@@ -756,7 +805,8 @@ export class Kart {
       const off = this.rider.pose[joint] - target[joint];
       this.rider.pose[joint] = target[joint] + Math.atan2(Math.sin(off), Math.cos(off));
     }
-    this.rider.update(target, dt, this.air.busy || this.launched ? 22 : 15);
+    // Heading back to the seat, the rider snaps in, so it's sat down by touchdown.
+    this.rider.update(target, dt, this.air.returning > 0 ? 34 : this.air.busy || this.launched ? 22 : 15);
   }
 
   /** @return {!Object} The pose the rider is heading for, a Pose from rider.js. */
@@ -765,11 +815,30 @@ export class Kart {
     if (grab && grab.back < 0) {
       // Held longer, the grab is pushed further, with its own motion.
       const f = Math.min(1, grab.t / TWEAK_TIME);
-      const pose = TWEAKS[grab.key] ? blend(POSES[grab.key], TWEAKS[grab.key], f) : POSES[grab.key];
-      return FLAIR[grab.key] ? nudge(pose, FLAIR[grab.key](time, f, grab.t)) : pose;
+      const base = TWEAKS[grab.key] ? blend(POSES[grab.key], TWEAKS[grab.key], f) : POSES[grab.key];
+      const pose = FLAIR[grab.key] ? nudge(base, FLAIR[grab.key](time, f, grab.t, this.shownSpin)) : {...base};
+      // Going somewhere new on the kart, the rider arcs up over the bodywork
+      // on the way, rather than straight through it, and eases into the new
+      // pose as it goes, rather than swinging its limbs round where it was.
+      // The Unbearable's backflip out of the seat carries itself.
+      const from = this.entryFrom;
+      if (from && grab.t < ENTRY_TIME && grab.key !== 'supernova') {
+        const u = grab.t / ENTRY_TIME;
+        const far = Math.hypot(pose.x - from.x, pose.z - from.z);
+        pose.y += Math.min(ENTRY_LIFT.most, ENTRY_LIFT.per * far) * Math.sin(Math.PI * u);
+        const eased = u * u * (3 - 2 * u);
+        for (const key of Object.keys(pose)) {
+          if (key !== 'y') pose[key] = from[key] + (pose[key] - from[key]) * eased;
+        }
+      }
+      return pose;
     }
     if (grab) {
-      return comeBack(grab.key, 1 - this.air.returning);
+      // From far out along or beside the kart, the way back arcs higher, clear of the bodywork.
+      const back = comeBack(grab.key, 1 - this.air.returning);
+      const now = this.rider.pose;
+      back.y += Math.min(ENTRY_LIFT.most, ENTRY_LIFT.per * Math.hypot(now.x - back.x, now.z - back.z));
+      return back;
     }
     if (this.bailTime > 0) {
       // Thrown head over heels out of the seat, paws flailing, and back down.
@@ -879,7 +948,9 @@ function buildKartMesh(c, driver) {
   const finGeometry = new THREE.ExtrudeGeometry(fin, {depth: 0.05, bevelEnabled: false}).translate(0, 0, -0.025);
   for (const z of [WING.span, -WING.span]) add(body, finGeometry, paint, WING.x, 1.1, z);
   add(body, new THREE.CylinderGeometry(0.035, 0.035, 0.45, 6), black, 0.42, 0.75, 0).rotation.z = 0.9;
-  add(body, new THREE.TorusGeometry(0.17, 0.035, 6, 16), black, 0.52, 0.92, 0).rotation.y = Math.PI / 2 - 0.4;
+  const steering = add(body, new THREE.TorusGeometry(0.17, 0.035, 6, 16), black, STEERING_COLUMN, 0.92, 0);
+  steering.name = 'steering';
+  steering.rotation.y = STEERING_FACING;
 
   // The rider hangs off a mount at the height the kart turns about, so it can
   // be turned back against the kart.

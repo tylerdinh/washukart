@@ -1,7 +1,9 @@
 /**
- * @fileoverview Synthesized sound: an engine whose pitch follows speed, and
- * short effects. Browsers only allow audio after a tap or key press, and
- * Safari only counts some of those, so every gesture tries to unlock it.
+ * @fileoverview Sound: a synthesized engine whose pitch follows speed, and
+ * short effects recorded by Sound Effect Lab (soundeffect-lab.info), with
+ * synthesized stand-ins until they load. Browsers only allow audio after a tap
+ * or key press, and Safari only counts some of those, so every gesture tries
+ * to unlock it.
  */
 
 let ctx = null;
@@ -24,6 +26,7 @@ export function startAudio() {
   master = ctx.createGain();
   master.gain.value = 0.5;
   master.connect(ctx.destination);
+  loadSamples();
 
   const low = ctx.createOscillator();
   const high = ctx.createOscillator();
@@ -119,13 +122,50 @@ function noiseBuffer() {
 }
 
 /**
+ * Each recorded effect's volume: the files are matched in peak level, and
+ * the ones heard constantly sit lower.
+ */
+const SAMPLES = {
+  countdown: 0.5, go: 0.55, pickup: 0.5, boost: 0.5, hit: 0.6, bump: 0.45, throw: 0.5,
+  finish: 0.5, hop: 0.3, land: 0.5, tier: 0.35, tick: 0.25, rocket: 0.5, lap: 0.5,
+  stall: 0.4, trick: 0.55, landed: 0.45, bail: 0.6, grind: 0.35, smash: 0.5, hype: 0.6,
+  roar: 0.6, ding: 0.4,
+};
+/** @type {!Map<string, !AudioBuffer>} */
+const samples = new Map();
+
+/** Fetches and decodes the recorded effects in the background. */
+function loadSamples() {
+  for (const name of Object.keys(SAMPLES)) {
+    fetch(new URL(`./sfx/${name}.mp3`, import.meta.url))
+        .then((response) => response.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => samples.set(name, buffer))
+        .catch(() => {});
+  }
+}
+
+/**
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
- *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind or smash.
+ *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind,
+ *     smash, roar or ding.
+ * @param {number=} rate Playback speed, which also shifts the pitch.
  */
-export function play(name) {
+export function play(name, rate = 1) {
   if (!ctx) return;
   const t = ctx.currentTime;
+  const sample = samples.get(name);
+  if (sample) {
+    const src = ctx.createBufferSource();
+    src.buffer = sample;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = SAMPLES[name];
+    src.connect(g).connect(master);
+    src.start(t);
+    return;
+  }
   const tone = (freq, start, length, type = 'square', volume = 0.15, slideTo = freq) => {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -165,6 +205,7 @@ export function play(name) {
   else if (name === 'land') noise(0.12, 300, 90, 0.25);
   else if (name === 'tier') [988, 1319].forEach((f, i) => tone(f, i * 0.05, 0.12, 'triangle', 0.09));
   else if (name === 'tick') tone(1200, 0, 0.03, 'square', 0.05);
+  else if (name === 'ding') tone(1046 * rate, 0, 0.25, 'triangle', 0.1);
   else if (name === 'rocket') {
     noise(0.8, 300, 4000, 0.35);
     [523, 784, 1047].forEach((f, i) => tone(f, i * 0.07, 0.18, 'square', 0.08));
@@ -181,7 +222,7 @@ export function play(name) {
   } else if (name === 'smash') {
     noise(0.45, 1200, 200, 0.45);
     [0, 0.05, 0.11].forEach((t0) => tone(180, t0, 0.12, 'square', 0.1, 90));
-  } else if (name === 'hype') {
+  } else if (name === 'hype' || name === 'roar') {
     tone(95, 0, 0.9, 'sawtooth', 0.2, 60);
     tone(142, 0.02, 0.8, 'sawtooth', 0.12, 80);
     noise(0.9, 250, 900, 0.3);

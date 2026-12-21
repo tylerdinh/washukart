@@ -834,7 +834,7 @@ export class Course {
         piece.spin.set(Math.random() * 10 - 5, Math.random() * 10 - 5, Math.random() * 10 - 5);
       }
       k.events.push('smash');
-      k.addHype(0.06);
+      k.addHype(0.03);
       return;
     }
     const out = Math.sign(along) || -1;

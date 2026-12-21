@@ -12,7 +12,7 @@ const KEYS = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'drift', KeyF: 'hype', KeyQ: 'hype', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
-  KeyR: 'respawn', Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
+  Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
 };
 
 /** Starts listening to the keyboard and the touch buttons in the page. */

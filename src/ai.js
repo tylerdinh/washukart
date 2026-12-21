@@ -98,7 +98,8 @@ export class Driver {
       // Roughly how long the kart will be up, from how fast it left the ground.
       const airtime = 2 * kart.vy / AIR_GRAVITY;
       const pick = Math.floor(Math.random() * 4);
-      this.plan = airtime < 0.9 || Math.random() < 0.2 ? {t: 0, skip: true} :
+      // Hype mode's tricks lock the rider in longer.
+      this.plan = airtime < (kart.hyped ? 1.2 : 0.9) || Math.random() < 0.2 ? {t: 0, skip: true} :
         {t: 0, steer: pick === 0 ? (Math.random() < 0.5 ? -1 : 1) : 0, down: pick === 1, grab: pick >= 2,
           spin: pick === 3 ? (Math.random() < 0.5 ? -1 : 1) : 0};
     }

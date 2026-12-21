@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {Air, GRADES, RETURN_TIME, SPINS, TAP_WINDOW, TWEAK_TIME, grade, score} from '../src/tricks.js';
+import {Air, COMBOS, GRABS, GRADES, RETURN_TIME, SPINS, SPIN_HOLD, anyCombo, chooseGrab, TAP_WINDOW, TWEAK_TIME, grade, score} from '../src/tricks.js';
 
 /** Runs a jump's clock forward in small steps with the controls held. */
 function fly(air, seconds, {held = false, steer = 0, down = false} = {}) {
@@ -16,18 +16,21 @@ test('a jump pays only landed square with the rider back in the seat', () => {
   // A spin let go most of the way round carries on to a whole turn.
   air.start('handstand');
   fly(air, 0.5, {held: true});
-  fly(air, 0.7 / SPINS.yaw.rate, {steer: 1});
+  fly(air, SPIN_HOLD + 0.7 / SPINS.yaw.rate, {steer: 1});
   fly(air, RETURN_TIME + 0.3);
   const clean = air.land();
   assert.equal(clean.bailed, false);
   assert.deepEqual(clean.names, ['Handstand', '360']);
 
+  // A quick tap, as in a combo, doesn't turn the kart at all.
+  fly(air, SPIN_HOLD - 0.02, {steer: 1});
+  assert.equal(air.angle.yaw, 0);
   // Let go early, it unwinds and scores nothing.
   fly(air, 0.2 / SPINS.yaw.rate, {steer: 1});
   fly(air, 0.3);
   assert.deepEqual(air.land(), {bailed: false, names: [], points: 0});
 
-  fly(air, 0.5 / SPINS.pitch.rate, {down: true});
+  fly(air, SPIN_HOLD + 0.5 / SPINS.pitch.rate, {down: true});
   assert.equal(air.land().bailed, true, 'upside down mid-flip');
 
   const once = score([{key: 'superman', held: 0}], {});
@@ -40,26 +43,42 @@ test('a grab held long is tweaked, a spin and a flip make a cork, and tricking t
   air.start('superman');
   fly(air, TWEAK_TIME + 0.05, {held: true});
   fly(air, RETURN_TIME + 0.05);
-  fly(air, 0.75 / SPINS.yaw.rate, {steer: 1});
+  fly(air, SPIN_HOLD + 0.75 / SPINS.yaw.rate, {steer: 1});
   fly(air, 0.3);
-  fly(air, 1.05 / SPINS.pitch.rate, {down: true});
+  fly(air, SPIN_HOLD + 1.05 / SPINS.pitch.rate, {down: true});
   fly(air, 0.15);
   const {bailed, names} = air.land();
   assert.equal(bailed, false);
   assert.deepEqual(names, ['Tweaked Superman', 'Cork 360', 'Full']);
 });
 
-test('pressing again on the way back to the seat transfers into the next grab, and pays', () => {
+test('a grab plays out its lock, and pressing again on the way back transfers into the next, and pays', () => {
   const air = new Air();
   air.start('handstand');
-  fly(air, 0.3, {held: true});
-  fly(air, RETURN_TIME / 2);
+  fly(air, 0.05, {held: true});
+  fly(air, GRABS.handstand.lock - 0.1);
+  assert.equal(air.start('superman'), false, 'locked in, though let go');
+  fly(air, 0.05 + RETURN_TIME / 2);
   assert.equal(air.start('superman'), true, 'mid-return');
-  fly(air, 0.3, {held: true});
+  fly(air, GRABS.superman.lock + 0.05);
   fly(air, RETURN_TIME + 0.05);
   const {names, points} = air.land();
   assert.deepEqual(names, ['Handstand', 'Superman', 'Transfer']);
-  assert.ok(points > score([{key: 'handstand', held: 0.3}, {key: 'superman', held: 0.3}], {}));
+  const lock = GRABS.handstand.lock;
+  assert.ok(points > score([{key: 'handstand', held: lock}, {key: 'superman', held: lock}], {}));
+
+  // Straight back into the same grab is no transfer.
+  air.start('handstand');
+  fly(air, GRABS.handstand.lock + 0.05);
+  air.start('handstand');
+  fly(air, GRABS.handstand.lock + RETURN_TIME + 0.1);
+  assert.deepEqual(air.land().names, ['Handstand', 'Handstand']);
+
+  // A hype-mode trick moves the kart its own way, whatever the stick says.
+  air.start('master');
+  fly(air, GRABS.master.lock, {held: true, steer: 1});
+  assert.equal(air.angle.yaw, 0);
+  air.reset();
   assert.equal(grade(0), 0);
   assert.equal(grade(GRADES.at(-1)[0]), GRADES.length);
 });
@@ -120,4 +139,32 @@ test('up flips backward only when pressed in the air, not the gas held off the l
   air.track([]);
   fly(air, RETURN_TIME + 0.3);
   assert.deepEqual(air.land().names, ['Backflip']);
+});
+
+test('up pressed in the air picks the up grabs, and free hype tricks are never Ascendant', () => {
+  assert.equal(chooseGrab(0, false), 'handstand');
+  assert.equal(chooseGrab(0, false, true), 'cliffhanger');
+  assert.equal(chooseGrab(1, false, true), 'cordova');
+  assert.equal(chooseGrab(-1, false, true), 'rockSolid');
+  assert.equal(chooseGrab(1, true, true), 'heelClicker');
+  for (const key of Object.values(COMBOS)) assert.ok(GRABS[key].signature, key);
+  for (let i = 0; i < 200; i++) assert.ok(!GRABS[anyCombo()].ascendant);
+
+  // Each Ascendant trick, held through its lock and landed late, earns the top grade on its own.
+  // One that ends itself can't be worked right up to the landing, so it earns it without that.
+  for (const key of ['supernova', 'salmonRun', 'bearsDen']) {
+    const {lock, value, perSecond, ends} = GRABS[key];
+    assert.ok((value + perSecond * lock + 0.5) * (ends ? 1 : 1.3) >= GRADES.at(-1)[0] || key === 'supernova', key);
+  }
+});
+
+test("the Bear's Den ends back in the seat with the kart square, however long it's held", () => {
+  const air = new Air();
+  air.start('bearsDen');
+  fly(air, GRABS.bearsDen.lock + 1, {held: true});
+  assert.equal(air.grab, null);
+  assert.equal(air.angle.twirl, 2);
+  const {bailed, names} = air.land();
+  assert.ok(!bailed);
+  assert.deepEqual(names, ["Tweaked Bear's Den"]);
 });

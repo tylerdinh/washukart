@@ -748,15 +748,17 @@ kbd.arrow {
 
 
 /* The controls page: the keys on the left, the tricks on the right, in a
-   wider panel. */
-.pane[data-pane='controls'] {
+   wider panel; and the hype-mode tricks, on a page of their own. */
+.pane[data-pane='controls'],
+.pane[data-pane='tricks'] {
   display: grid;
   grid-template-columns: 1fr 1.15fr;
   gap: 0 30px;
   align-items: start;
 }
 
-.preview:has(> .pane[data-pane='controls']:not([hidden])) {
+.preview:has(> .pane[data-pane='controls']:not([hidden])),
+.preview:has(> .pane[data-pane='tricks']:not([hidden])) {
   top: 104px;
   width: min(820px, calc(100vw - 500px));
 }
@@ -1390,6 +1392,12 @@ body:not(.racing) .race-only {
 }
 
 .tricks .names {
+  /* A long combo wraps between tricks, staying clear of the speedometer and
+     the map in the bottom corners. */
+  max-width: max(320px, 100vw - 640px);
+  margin: 0 auto;
+  white-space: normal;
+  line-height: 1.5;
   font-size: 16px;
   text-transform: uppercase;
   color: #fff;
@@ -1771,12 +1779,6 @@ body:not(.racing) .race-only {
   font-size: 3rem;
   color: #ff5a4a;
   animation: blink 0.6s steps(2) infinite;
-}
-
-.off-course {
-  top: 60%;
-  font-size: 1.6rem;
-  color: #ffd43b;
 }
 
 .pause-button {

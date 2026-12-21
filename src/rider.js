@@ -5,13 +5,16 @@
 
 import * as THREE from 'three';
 
+import {GRABS, SPINS} from './tricks.js';
+
 /**
  * Joint angles and the hips' place on the kart. The hips are the rig's
- * root; pitch, roll and yaw turn the whole bear about them. Each limb has
+ * root; pitch, roll and yaw turn the whole bear about them, and twist turns
+ * it about its own spine, after them, for twisting flips. Each limb has
  * a swing (0 hangs straight down, PI/2 points forward, PI points up) and an
  * out (how far it spreads away from the body). Left is the kart's -z side.
  * @typedef {{
- *   x: number, y: number, pitch: number, roll: number, yaw: number,
+ *   x: number, y: number, z: number, pitch: number, roll: number, yaw: number, twist: number,
  *   bend: number, lean: number, look: number, nod: number, tilt: number,
  *   la: number, lao: number, ra: number, rao: number,
  *   ll: number, llo: number, rl: number, rlo: number,
@@ -20,7 +23,7 @@ import * as THREE from 'three';
 export let Pose;
 
 /** @type {!Pose} Seated, both paws on the wheel. */
-const SEAT = {x: -0.42, y: 0.5, pitch: 0, roll: 0, yaw: 0, bend: 0, lean: 0, look: 0, nod: 0, tilt: 0,
+const SEAT = {x: -0.42, y: 0.5, z: 0, pitch: 0, roll: 0, yaw: 0, twist: 0, bend: 0, lean: 0, look: 0, nod: 0, tilt: 0,
   la: 1.22, lao: -0.18, ra: 1.22, rao: -0.18, ll: 1.42, llo: 0.05, rl: 1.42, rlo: 0.05};
 
 const pose = (changes) => ({...SEAT, ...changes});
@@ -69,7 +72,7 @@ export const POSES = {
    * Unbearable, hanging off the kart's tail by a paw on each of the rear
    * wing's pointed fins, flung straight out behind as the kart whirls round.
    */
-  whip: pose({x: -2.81, y: 1.83, pitch: -Math.PI / 2, nod: 1.1, la: 2.19, lao: 0.9, ra: 2.19, rao: 0.9,
+  whip: pose({x: -2.9, y: 1.86, pitch: -Math.PI / 2, nod: 1.1, la: 2.19, lao: 0.9, ra: 2.19, rao: 0.9,
     ll: 0, llo: 0.1, rl: 0, rlo: 0.1}),
   /** Pandamonium: leapt high over the kart, tucked tight to backflip while it kickflips beneath. */
   kickflip: pose({x: -0.3, y: 2.85, bend: -0.45, nod: 0.3, la: 1.9, lao: 0.5, ra: 1.9, rao: 0.5, ll: 2.4, llo: 0.1,
@@ -92,6 +95,37 @@ export const POSES = {
    */
   kite: pose({x: -2.38, y: 2.27, pitch: -2.09, nod: 1.2, la: 2.32, lao: 0.12, ra: 2.32, rao: 0.12,
     ll: 0, llo: 0.3, rl: 0, rlo: 0.3}),
+  /** Cliffhanger: toes hooked under the steering wheel, stood straight up out of the cockpit, arms high. */
+  cliffhanger: pose({x: 0.24, y: 1.19, pitch: 0.12, nod: -0.35, la: Math.PI, lao: 0.3, ra: Math.PI, rao: 0.3,
+    ll: 0.23, llo: -0.1, rl: 0.23, rlo: -0.1}),
+  /** Cordova: toes hooked under the wheel, laid back flat over the cockpit, face up, arms flung back. */
+  cordova: pose({x: 0.18, y: 1.1, pitch: 1.2, bend: 0.05, nod: -0.4, la: Math.PI, lao: 0.2, ra: Math.PI,
+    rao: 0.2, ll: -0.66, llo: -0.1, rl: -0.66, rlo: -0.1}),
+  /** Rock Solid: let go of everything, floating flat and face down above the kart like a skydiver. */
+  rockSolid: pose({x: -0.35, y: 2.05, pitch: -Math.PI / 2, nod: 0.9, la: 2.0, lao: 1.2, ra: 2.0, rao: 1.2,
+    ll: 0.4, llo: 0.6, rl: 0.4, rlo: 0.6}),
+  /**
+   * Teddy Body: both paws on the steering wheel, the body flung straight out
+   * flat off the left side, face down, like a propeller blade as the kart rolls.
+   */
+  teddyBody: pose({x: 0.36, y: 1.25, z: -1.25, pitch: -Math.PI / 2, yaw: -Math.PI / 2, nod: 0.6, la: Math.PI,
+    lao: 0.05, ra: Math.PI, rao: 0.05, ll: 0, llo: 0.1, rl: 0, rlo: 0.1}),
+  /** Bear Hug: dived forward onto the nose, hugging it, legs straddling it, as the kart front-flips. */
+  bearHug: pose({x: 1.1, y: 1.0, pitch: -Math.PI / 2, nod: 0.5, la: 1.45, lao: 0.5, ra: 1.45, rao: 0.5,
+    ll: -0.35, llo: 0.95, rl: -0.35, rlo: 0.95}),
+  /**
+   * Handlebear: a handstand on the steering wheel, paws together on top of
+   * its rim, legs tucked up tight, held still as the kart whips round its
+   * column beneath, the wheel turning free in its paws, as in a tailwhip.
+   */
+  handlebear: pose({x: 0.36, y: 2.34, roll: Math.PI, nod: -0.35, la: Math.PI, lao: -0.22, ra: Math.PI, rao: -0.22,
+    ll: 0.9, llo: 0.1, rl: 0.9, rlo: 0.1}),
+  /** Red Bearon: stood on top of the rear wing, arms out like a wing walker, as the kart loops. */
+  redBearon: pose({x: -1.6, y: 1.87, nod: 0.15, la: 0.1, lao: 1.45, ra: 0.1, rao: 1.45, ll: 0, llo: 0.12,
+    rl: 0, rlo: 0.12}),
+  /** Orbearit: paws on the steering wheel, laid out flat to swing round it; its own motion sweeps it. */
+  orbearit: pose({x: -0.73, y: 1.35, pitch: -Math.PI / 2, nod: 0.7, la: Math.PI, lao: 0.05, ra: Math.PI,
+    rao: 0.05, ll: 0, llo: 0.08, rl: 0, rlo: 0.08}),
   /** Standing on the seat, arms thrown up. */
   stand: pose({x: -0.45, y: 1.13, bend: 0.12, nod: 0.5, la: 3.0, lao: 0.6, ra: 3.0, rao: 0.6,
     ll: 0, llo: 0.1, rl: 0, rlo: 0.1}),
@@ -105,8 +139,11 @@ export const POSES = {
   release: pose({look: 0.2, bend: -0.15, ra: 1.7, rao: 0.1}),
 };
 
-/** Unbearable starts tucked in the seat; its own motion takes it from there. */
+/** Unbearable and the Bear's Den start tucked in the seat; their own motion takes them from there. */
 POSES.supernova = POSES.ball;
+POSES.bearsDen = POSES.ball;
+/** The Salmon Run starts stood up on the seat; its own motion takes it from there. */
+POSES.salmonRun = POSES.stand;
 
 /**
  * Each grab pushed further, for a tweak: the rider eases from the grab's
@@ -125,6 +162,15 @@ export const TWEAKS = {
   // One paw lets go, waving.
   kite: {...POSES.kite, llo: 0.55, rlo: 0.55, ra: 2.9, rao: 0.9},
   bigBang: {...POSES.bigBang, nod: 0.8, lao: 1.65, rao: 1.65, llo: 1.65, rlo: 1.65},
+  // The arms open wide and the back arches.
+  cliffhanger: {...POSES.cliffhanger, pitch: 0.35, ll: 0, rl: 0, nod: -0.55, la: 2.6, lao: 1.45, ra: 2.6, rao: 1.45},
+  cordova: {...POSES.cordova, bend: 0.12, nod: -0.6, la: 3.0, lao: 0.6, ra: 3.0, rao: 0.6},
+  rockSolid: {...POSES.rockSolid, lao: 1.5, rao: 1.5, llo: 0.9, rlo: 0.9},
+  // Flat as a board, one paw let go and waving.
+  teddyBody: {...POSES.teddyBody, ra: 2.2, rao: 1.2, llo: 0.4, rlo: 0.4},
+  bearHug: {...POSES.bearHug, nod: 0.8, rl: -0.9, rlo: 0.7},
+  // Leaning into the wind, one leg out behind.
+  redBearon: {...POSES.redBearon, pitch: -0.35, rl: -0.9, rlo: 0.2, la: 0.5, ra: -0.3},
 };
 
 /**
@@ -171,6 +217,18 @@ export const FLAIR = {
   tornado: (t, f, held) => ({roll: held * CORKSCREW, ll: Math.sin(t * 16) * 0.2, rl: -Math.sin(t * 16) * 0.2}),
   // Backflipping, tucked tight, while the kart kickflips beneath.
   kickflip: (t, f, held) => ({pitch: held * BACKFLIP}),
+  cliffhanger: (t, f) => ({la: Math.sin(t * 5) * 0.15 * f, ra: -Math.sin(t * 5) * 0.15 * f}),
+  cordova: (t, f) => ({la: Math.sin(t * 9) * 0.2 * f, ra: Math.sin(t * 9 + 1) * 0.2 * f}),
+  // Turning flat as it floats, faster the further it's pushed.
+  rockSolid: (t, f, held) => ({yaw: held * ROCK_SPIN * f}),
+  teddyBody: (t, f) => ({ll: Math.sin(t * 14) * 0.25, rl: -Math.sin(t * 14) * 0.25}),
+  bearHug: (t, f) => ({rl: Math.sin(t * 10) * 0.3 * f}),
+  // The legs kick out straight as the kart comes back round.
+  handlebear: (t, f, held) => ({ll: -0.9 * f, rl: -0.9 * f, llo: 0.4 * f, rlo: 0.4 * f}),
+  redBearon: (t, f) => ({pitch: Math.sin(t * 4) * 0.08, la: Math.sin(t * 6) * 0.2, ra: -Math.sin(t * 6) * 0.2}),
+  orbearit: (t, f, held) => toward(POSES.orbearit, orbit(held), 1),
+  salmonRun: (t, f, held, turns) => toward(POSES.salmonRun, salmon(turns.tumble, t), 1),
+  bearsDen: (t, f, held) => toward(POSES.bearsDen, den(held), 1),
 };
 
 /**
@@ -181,6 +239,7 @@ export const FLAIR = {
 export const TILTS = {
   handstand: [-0.1, 0], superman: [-0.25, 0], canCan: [0, 0.35], nacNac: [0.1, -0.35], lazyBoy: [0.3, 0],
   heelClicker: [0.35, 0], master: [-0.1, 0], kite: [0.25, 0], bigBang: [0, 0.3],
+  cliffhanger: [0.2, 0], cordova: [-0.2, 0], rockSolid: [0.15, 0],
 };
 
 /** How fast the rider pirouettes in Ursa Major, in radians a second. */
@@ -210,6 +269,134 @@ function skated(held) {
 const CORKSCREW = 13;
 /** How fast the Pandamonium's backflip turns, in radians a second. */
 const BACKFLIP = 11;
+/** How fast Rock Solid turns flat once pushed all the way, in radians a second. */
+const ROCK_SPIN = 6;
+
+/** Smoothly from 0 to 1 as u goes from 0 to 1. */
+const ease = (u) => {
+  const v = Math.min(1, Math.max(0, u));
+  return v * v * (3 - 2 * v);
+};
+
+/**
+ * The Orbearit: the steering wheel's hub, which the bear swings round at
+ * arm's length, flat out, once in ORBIT_TIME seconds.
+ */
+const WHEEL = {x: 0.52, y: 1.09};
+const REACH = 1.25;
+const ORBIT_TIME = 0.8;
+
+/**
+ * @param {number} held Seconds into the Orbearit.
+ * @return {!Pose} Laid out flat with its paws on the wheel, swung round it.
+ */
+function orbit(held) {
+  const turn = held * 2 * Math.PI / ORBIT_TIME;
+  return {...POSES.orbearit, x: WHEEL.x - REACH * Math.cos(turn), z: REACH * Math.sin(turn), yaw: turn};
+}
+
+/*
+ * The Salmon Run: the bear runs on top of the kart as it backflips beneath
+ * it, leaping its nose and then its tail as each swings up. Worked out once
+ * from the kart's side profile, in the seat's frame: for each fraction of a
+ * turn, the highest point of the kart under the bear's feet, and where its
+ * feet are, hopping over the spikes the ends make as if under a strong pull
+ * back down, so it lands and runs between them.
+ */
+/** The kart's side profile: nose, front wing, floor, tail, wing and fins, seat back, wheel and tyres. */
+const PROFILE = (() => {
+  const line = (a, b, n = 12) => Array.from({length: n + 1}, (_, i) => [a[0] + (b[0] - a[0]) * i / n,
+    a[1] + (b[1] - a[1]) * i / n]);
+  const ring = (cx, cy, r, n = 24) => Array.from({length: n}, (_, i) => [cx + r * Math.cos(i * 2 * Math.PI / n),
+    cy + r * Math.sin(i * 2 * Math.PI / n)]);
+  return [
+    ...line([0.55, 0.6], [2.45, 0.27]), ...line([2.46, 0.42], [2.46, 0.06], 4), ...line([2.46, 0.06], [1.2, 0.12]),
+    ...line([1.2, 0.12], [-1.9, 0.3], 20), ...line([-1.9, 0.3], [-1.9, 0.75], 4),
+    ...line([-1.39, 1.13], [-2.0, 1.32], 6), ...line([-1.35, 0.92], [-2.0, 1.32], 6),
+    ...line([-1.12, 0.5], [-0.72, 0.82], 4), ...line([-0.72, 0.82], [-0.5, 0.46], 4),
+    ...line([0.3, 0.6], [0.52, 1.25], 6), ...ring(1.55, 0.33, 0.33), ...ring(-1.05, 0.4, 0.4),
+  ];
+})();
+/**
+ * The height the kart turns about, where the bear's feet land, and how hard
+ * it's pulled back down after a leap: harder the faster the kart turns, so
+ * its leaps keep their shape against the kart; how far ahead, in seconds,
+ * it reads the kart's turn, so its springs, lagging, keep its feet on top;
+ * and how far clear of the surface its soles stay.
+ */
+const SALMON = {center: 0.55, foot: -0.45, width: 0.4, rate: SPINS.tumble.rate, pull: 320 * SPINS.tumble.rate ** 2,
+  steps: 360, lead: 0.06, clear: 0.06};
+const SALMON_TOPS = Array.from({length: SALMON.steps}, (_, i) => {
+  const a = i / SALMON.steps * 2 * Math.PI;
+  let best = -Infinity;
+  for (const [x, y0] of PROFILE) {
+    const y = y0 - SALMON.center;
+    const rx = x * Math.cos(a) - y * Math.sin(a);
+    if (Math.abs(rx - SALMON.foot) < SALMON.width) best = Math.max(best, x * Math.sin(a) + y * Math.cos(a));
+  }
+  return best;
+});
+const SALMON_FEET = SALMON_TOPS.map((_, i) => {
+  let best = -Infinity;
+  for (let j = -SALMON.steps / 4; j <= SALMON.steps / 4; j++) {
+    const dt = Math.abs(j) / SALMON.steps / SALMON.rate;
+    best = Math.max(best, SALMON_TOPS[(i + j + SALMON.steps) % SALMON.steps] - SALMON.pull / 2 * dt * dt);
+  }
+  return best;
+});
+/** Hips to the soles of the feet, standing. */
+const LEG_LENGTH = 0.74;
+
+/**
+ * @param {number} turns How far the kart has backflipped beneath.
+ * @param {number} t Seconds, for the stride.
+ * @return {!Pose} Running on the kart's top, or leaping one of its ends.
+ */
+function salmon(turns, t) {
+  const ahead = turns > 0 ? turns + SALMON.rate * SALMON.lead : turns;
+  const at = ((ahead % 1) + 1) % 1 * SALMON.steps;
+  const i = Math.floor(at) % SALMON.steps;
+  const j = (i + 1) % SALMON.steps;
+  const u = at - Math.floor(at);
+  const feet = SALMON_FEET[i] + (SALMON_FEET[j] - SALMON_FEET[i]) * u;
+  const ground = SALMON_TOPS[i] + (SALMON_TOPS[j] - SALMON_TOPS[i]) * u;
+  const leap = ease((feet - ground - 0.05) / 0.3);
+  const stride = Math.sin(t * 17) * (1 - leap);
+  return {...POSES.stand, x: SALMON.foot, y: SALMON.center + feet + LEG_LENGTH + SALMON.clear,
+    pitch: -0.25 + 0.15 * leap, bend: -0.1, nod: 0.25,
+    la: 1 + 0.9 * stride + 1.4 * leap, lao: 0.2, ra: 1 - 0.9 * stride + 1.4 * leap, rao: 0.2,
+    ll: 0.6 - 0.8 * stride + 0.9 * leap, llo: 0.05, rl: 0.6 + 0.8 * stride + 0.4 * leap, rlo: 0.05};
+}
+
+/*
+ * The Bear's Den: crouched in the seat, the bear springs far above the kart
+ * into a double layout backflip with a double twist, arms in tight, while
+ * the kart barrel-rolls twice beneath. It opens out at the top of its fall,
+ * then tucks to drop back into the seat just as the kart comes upright.
+ */
+const DEN = {crouch: 0.18, from: 1.0, climb: 12, pull: 16};
+/** Seconds from the spring back down to the seat, which is when the trick ends. */
+const DEN_FLIGHT = GRABS.bearsDen.lock - DEN.crouch;
+/** Two whole turns, flipping and twisting. */
+const DEN_TURNS = 4 * Math.PI;
+
+/**
+ * @param {number} held Seconds into the Bear's Den.
+ * @return {!Pose}
+ */
+function den(held) {
+  if (held < DEN.crouch) return {...POSES.ball};
+  const flown = Math.min(held - DEN.crouch, DEN_FLIGHT);
+  const u = flown / DEN_FLIGHT;
+  const open = ease((u - 0.68) / 0.1);
+  const tuck = ease((u - 0.84) / 0.16);
+  const flying = {...POSES.stand, x: -0.35, y: DEN.from + DEN.climb * flown - DEN.pull / 2 * flown * flown,
+    pitch: DEN_TURNS * ease(u / 0.72), twist: DEN_TURNS * ease((u - 0.06) / 0.62),
+    nod: 0.1 + 0.3 * open, la: 0.3 + 2.4 * open, lao: -0.35 + 1.25 * open, ra: 0.3 + 2.4 * open,
+    rao: -0.35 + 1.25 * open, ll: 0, llo: 0.02 + 0.23 * open, rl: 0, rlo: 0.02 + 0.23 * open};
+  const landing = {...POSES.ball, y: flying.y, pitch: DEN_TURNS, twist: DEN_TURNS};
+  return blend(flying, landing, tuck);
+}
 
 /**
  * The joints a grab's own motion turns round and round, by grab. Out of
@@ -217,7 +404,7 @@ const BACKFLIP = 11;
  * @type {!Object<string, !Array<string>>}
  */
 export const WHIRLS = {master: ['yaw'], star: ['yaw'], kickflip: ['pitch'], tornado: ['roll'], bigBang: ['roll'],
-  supernova: ['pitch']};
+  supernova: ['pitch'], rockSolid: ['yaw'], orbearit: ['yaw'], bearsDen: ['pitch', 'twist']};
 
 /** How high the rider springs above the seat as it lets go of a grab, and as it's flung back from the tail. */
 const LIFT = 0.7;
@@ -243,7 +430,9 @@ export const FLINGS = new Set(['supernova']);
  */
 export function comeBack(key, high) {
   const fling = key === 'supernova';
-  const p = nudge(POSES.seat, {y: (fling ? FLING : LIFT) * high, ll: 0.7 * high, rl: 0.7 * high});
+  // The Bear's Den ends back in the seat already.
+  const lift = fling ? FLING : GRABS[key].ends ? 0 : LIFT;
+  const p = nudge(POSES.seat, {y: lift * high, ll: 0.7 * high, rl: 0.7 * high});
   // Pushed off backwards a little, so the head swings up clear of the wing.
   if (fling) {
     p.x += (POSES.whip.x - 0.5 - POSES.seat.x) * high * high;
@@ -292,7 +481,8 @@ const KEYS = Object.keys(SEAT);
  * it flips over; the head lags most, for follow-through.
  */
 const FOLLOW = {
-  x: 1, y: 1.1, pitch: 0.72, roll: 0.72, yaw: 0.72, bend: 0.85, lean: 0.85, look: 0.6, nod: 0.6, tilt: 0.6,
+  x: 1, y: 1.1, z: 1, pitch: 0.72, roll: 0.72, yaw: 0.72, twist: 0.72, bend: 0.85, lean: 0.85, look: 0.6, nod: 0.6,
+  tilt: 0.6,
   la: 0.95, lao: 0.95, ra: 0.95, rao: 0.95, ll: 0.9, llo: 0.9, rl: 0.9, rlo: 0.9,
 };
 /** Damping below critical, so joints overshoot a touch and settle. */
@@ -322,8 +512,10 @@ export class Rider {
     };
 
     this.root = new THREE.Group();
+    this.twist = new THREE.Group();
+    this.root.add(this.twist);
     this.torso = new THREE.Group();
-    this.root.add(this.torso);
+    this.twist.add(this.torso);
     add(this.torso, new THREE.CapsuleGeometry(0.27, 0.3, 4, 12), jersey, 0, 0.42, 0);
 
     this.head = new THREE.Group();
@@ -352,7 +544,7 @@ export class Rider {
       return pivot;
     };
     this.arms = [-1, 1].map((s) => limb(this.torso, 0.16, 0.56, s * 0.21, 0.08, 0.5, 0.09, jersey));
-    this.legs = [-1, 1].map((s) => limb(this.root, 0.05, 0, s * 0.14, 0.1, 0.38, 0.12, fur));
+    this.legs = [-1, 1].map((s) => limb(this.twist, 0.05, 0, s * 0.14, 0.1, 0.38, 0.12, fur));
     this.apply();
   }
 
@@ -379,8 +571,9 @@ export class Rider {
   /** Sets the joints from this.pose. */
   apply() {
     const p = this.pose;
-    this.root.position.set(p.x, p.y, 0);
+    this.root.position.set(p.x, p.y, p.z);
     this.root.rotation.set(p.roll, p.yaw, p.pitch);
+    this.twist.rotation.y = p.twist;
     this.torso.rotation.set(p.lean, 0, p.bend);
     this.head.rotation.set(p.tilt, p.look, p.nod);
     const limbs = [[this.arms[0], p.la, p.lao], [this.arms[1], p.ra, p.rao],
@@ -408,7 +601,7 @@ export function blend(a, b, f) {
  * @return {!Pose}
  */
 export function mirror(p) {
-  return {...p, roll: -p.roll, yaw: -p.yaw, lean: -p.lean, look: -p.look, tilt: -p.tilt,
+  return {...p, z: -p.z, roll: -p.roll, yaw: -p.yaw, twist: -p.twist, lean: -p.lean, look: -p.look, tilt: -p.tilt,
     la: p.ra, lao: p.rao, ra: p.la, rao: p.lao, ll: p.rl, llo: p.rlo, rl: p.ll, rlo: p.llo};
 }
 

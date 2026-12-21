@@ -130,6 +130,9 @@ const state = {
   cameraSwing: 0,
   /** How far the chase camera has moved in for a jump, 0 to 1. */
   airCam: 0,
+  /** When the last trick chime played, and how many have on this jump. */
+  chimedAt: -Infinity,
+  chimes: 0,
   /** @type {?{names: string, points: string, kind: string, time: number}} A landing or bail being called out. */
   trickCallout: null,
   /** The standings last frame, to spot overtakes. */
@@ -168,9 +171,17 @@ const IGNITE = 0.6;
 const HYPE_ENDING = 1.5;
 /** Seconds a landing's grade stays stamped on screen, long enough to read after a big trick. */
 const GRADE_STAMP = 1.2;
-/** Real seconds of slow motion as a hype-mode trick starts, and how fast the game runs through it. */
+/**
+ * Real seconds of slow motion as a hype-mode trick starts, and as an
+ * Ascendant one does, and how fast the game runs through it.
+ */
 const SLOWMO = 0.5;
+const SLOWMO_ASCENDANT = 0.9;
 const SLOWMO_SPEED = 0.45;
+/** Semitones up from the first, for the chime of each trick in a combo: a major pentatonic run. */
+const CHIME_STEPS = [0, 2, 4, 7, 9, 12, 14];
+/** Seconds within which tricks registering together share one chime. */
+const CHIME_GAP = 0.08;
 /** How far round the camera swings, in radians, to show a hype-mode trick. */
 const CAMERA_SWING = 0.75;
 /** Seconds a landed or bailed jump stays called out. */
@@ -654,16 +665,27 @@ function playerEvents(events) {
     } else if (e === 'boost') {
       play(e);
       sparkle(state.player.kart);
+    } else if (e === 'trickdone') {
+      // A chime for each trick as it registers, a step up the scale each
+      // time; tricks landing together share one.
+      if (state.time - state.chimedAt >= CHIME_GAP) {
+        play('ding', 2 ** (CHIME_STEPS[Math.min(state.chimes, CHIME_STEPS.length - 1)] / 12));
+        state.chimes++;
+        state.chimedAt = state.time;
+      }
     } else if (e === 'trickstart') {
       play('trick');
-      if (k.air.grab && GRABS[k.air.grab.key].signature) {
-        state.slowmo = SLOWMO;
-        state.shake = Math.max(state.shake, 0.3);
+      const grab = k.air.grab && GRABS[k.air.grab.key];
+      if (grab?.signature) {
+        // The Ascendant tricks hold the moment longer, and hit harder.
+        state.slowmo = grab.ascendant ? SLOWMO_ASCENDANT : SLOWMO;
+        state.shake = Math.max(state.shake, grab.ascendant ? 0.6 : 0.3);
+        if (grab.ascendant) play('roar');
       }
     } else if (e === 'trick') {
       learn('air');
       play('landed');
-      state.trickCallout = {names: k.landed.join(' + '), points: formatPoints(k.landedPoints), kind: 'landed',
+      state.trickCallout = {names: joinTricks(k.landed), points: formatPoints(k.landedPoints), kind: 'landed',
         time: TRICK_CALLOUT};
       if (k.landedGrade) {
         // The grade slams on; the top ones shake the screen and burst.
@@ -677,7 +699,7 @@ function playerEvents(events) {
     } else if (e === 'bail') {
       play('bail');
       state.shake = Math.max(state.shake, 0.5);
-      state.trickCallout = {names: k.landed.join(' + '), points: 'Bailed', kind: 'bailed', time: TRICK_CALLOUT};
+      state.trickCallout = {names: joinTricks(k.landed), points: 'Bailed', kind: 'bailed', time: TRICK_CALLOUT};
     } else if (e === 'grind') {
       play('grind');
     } else if (e === 'smash') {
@@ -707,6 +729,8 @@ function playerEvents(events) {
       state.shake = Math.max(state.shake, 0.4);
     }
   }
+  // Down again, the next jump's chimes start back at the bottom.
+  if (!k.launched) state.chimes = 0;
 }
 
 /** Records the player's lap time when it crosses the line. */
@@ -841,7 +865,7 @@ function useItem(r) {
   } else if (item === 'roar') {
     r.kart.gesture('pump', 0.8);
     if (r.isPlayer) {
-      play('hype');
+      play('roar');
       state.shake = Math.max(state.shake, 0.6);
     }
   } else if (item === 'torch') {
@@ -953,6 +977,17 @@ function placeCamera(blend, dt = 0) {
   camera.updateProjectionMatrix();
 }
 
+/**
+ * Ghost trails grow with speed, as on PS2-era racers, and fade in the air
+ * so a kart turning through tricks stays crisp.
+ * @param {!Object} k The player's Kart.
+ * @return {number}
+ */
+function ghostTrail(k) {
+  const fast = ['free', 'race', 'results'].includes(state.mode) ? Math.max(0, (k.speed - 12) / 24) : 0;
+  return (Math.min(1, fast) * GHOST_SPEED + (k.boosting ? GHOST_BOOST : 0)) * (1 - state.airCam * 0.8);
+}
+
 /** Shows the speed and the race clock, the speed in yellow while boosting. */
 function drawReadout() {
   const r = state.player;
@@ -989,6 +1024,16 @@ function formatPoints(points) {
 }
 
 /**
+ * Joins trick names with plus signs, so a long string breaks only between
+ * tricks, never inside a name.
+ * @param {!Array<string>} names
+ * @return {string}
+ */
+function joinTricks(names) {
+  return names.map((name) => name.replaceAll(' ', '\u00a0')).join('\u00a0+ ');
+}
+
+/**
  * The trick string: the tricks on the jump under way with their points and
  * multiplier, then, for a moment after the landing, the total in green or
  * the bail in red.
@@ -1003,7 +1048,7 @@ function drawTricks(dt) {
     callout.time -= dt;
     ({names, points, kind} = callout);
   } else if (air.busy || air.grabs.length) {
-    names = air.names().join(' + ');
+    names = joinTricks(air.names());
     const {base, multiplier} = air.tally();
     if (base > 0) points = `${formatPoints(base)} × ${Number(multiplier.toFixed(2))}`;
   }
@@ -1227,7 +1272,6 @@ function updateHud(dt) {
     }
     drawProgress();
     drawItem(dt);
-    $('off-course').hidden = !(state.mode === 'race' && r.offCourse > 18 && r.finishTime == null);
     // Wrong way: heading against the route for a moment, while moving.
     const t = state.route;
     const i = r.progress.index;
@@ -1301,10 +1345,6 @@ function frame(now) {
   const driving = ['free', 'race', 'results'].includes(state.mode);
   if (state.mode === 'countdown' && countDown(dt)) state.mode = 'race';
   if (driving) {
-    if (consume('respawn')) {
-      if (state.mode === 'free') placeAtSpawn();
-      else if (state.player.finishTime == null) respawn(state.player);
-    }
     if (consume('item') && state.mode === 'race' && state.player.finishTime == null && state.roulette <= 0) {
       useItem(state.player);
     }
@@ -1352,9 +1392,7 @@ function frame(now) {
   particles.setView(camera, renderer.domElement.height);
   state.world.update(now / 1000);
   sky.position.copy(camera.position);
-  // Ghost trails grow with speed, as on PS2-era racers.
-  const fast = ['free', 'race', 'results'].includes(state.mode) ? Math.max(0, (k.speed - 12) / 24) : 0;
-  post.ghost = Math.min(1, fast) * GHOST_SPEED + (k.boosting ? GHOST_BOOST : 0);
+  post.ghost = ghostTrail(k);
   post.render(scene, camera);
 }
 

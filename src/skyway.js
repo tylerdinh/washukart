@@ -34,7 +34,7 @@ const BOOSTED = {speed: 36, climb: 7.8, gravity: 12};
 const EDGE_PAD_EVERY = 12;
 /** The boost and hype a kart earns flying through a hoop. */
 const HOOP_BOOST = 0.8;
-const HOOP_HYPE = 0.12;
+const HOOP_HYPE = 0.06;
 /** Samples either side of a gap, or of a kicker, too lively for item boxes. */
 const NEAR_GAP = 14;
 const NEAR_KICKER = 8;
