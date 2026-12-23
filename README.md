@@ -37,7 +37,7 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 ## Help for new players
 
 - **Hints** come up at the moment they're needed (driving, drifting, landing, items, hype) and stop once the player has done the thing a few times.
-- **Rivals** are Easy for someone new. They step up to Normal once beaten, and ease off a player who finishes well down the field twice running. Setting their level in Options stops that.
+- **Difficulty** (Options: Easy, Normal or Hard) sets how fast the CPU karts drive. It starts on Easy for someone new.
 - **Driving assist** (Options) nudges a kart back toward the road near its edges and lets go of a trick in time to land it. It starts on for new players and on touch screens.
 - **Rescue**: a player stuck, far off course or facing backward for a few seconds is put back on course.
 - On a device that can't keep up, the picture is drawn smaller.

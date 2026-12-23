@@ -332,21 +332,6 @@ button {
   }
 }
 
-.results .rival {
-  margin-left: 10px;
-  padding: 1px 8px 2px;
-  font-family: var(--wide);
-  font-size: 16px;
-  font-style: normal;
-  font-weight: 700;
-  text-transform: uppercase;
-  vertical-align: 3px;
-  color: #fff;
-  background: #c8121a;
-  -webkit-text-stroke: 0;
-  text-shadow: 2px 2px 0 var(--ink);
-}
-
 .ready .press {
   animation: blink 1.1s steps(2) infinite;
 }

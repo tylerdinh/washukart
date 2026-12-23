@@ -38,11 +38,11 @@ const STEP = 1 / 120;
 const LAPS = 3;
 const COUNTDOWN = 3;
 /**
- * How good the CPU drivers are at each level: their top speeds relative to
+ * How good the CPU drivers are at each difficulty: their top speeds relative to
  * the player's, and the most they slow down for a player behind or speed up
  * after one ahead, as fractions of that. Then their lanes across the route.
  */
-const RIVALS = {
+const DIFFICULTIES = {
   easy: {name: 'Easy', skill: [0.85, 0.79, 0.74, 0.69], wait: 0.12, hurry: 0.05},
   normal: {name: 'Normal', skill: [0.98, 0.96, 0.94, 0.92], wait: 0.1, hurry: 0.12},
   hard: {name: 'Hard', skill: [1.04, 1.02, 1, 0.97], wait: 0.05, hurry: 0.12},
@@ -119,17 +119,14 @@ const HINTS_KEY = 'washukart.hints';
 const SETTINGS_KEY = 'washukart.settings';
 /** Whether they've played before the game had settings, and know their way round. */
 const RETURNING = Boolean(recall(HINTS_KEY)) || TRACKS.some((t) => recall(t.best));
-/** What the player has chosen on the Options page: rivals is a key of RIVALS. */
+/** What the player has chosen on the Options page: difficulty is a key of DIFFICULTIES. */
 const settings = {
-  // Someone new starts against easy rivals, who step up once beaten; see matchRivals.
-  rivals: RETURNING ? 'normal' : 'easy',
-  /** Whether the player chose the rivals' level, which then stays put. */
-  chosen: false,
+  difficulty: RETURNING ? 'normal' : 'easy',
   assist: !RETURNING || prefersTouch(),
   sound: 'all',
   ...parseSaved(SETTINGS_KEY),
 };
-if (!RIVALS[settings.rivals]) settings.rivals = 'normal';
+if (!DIFFICULTIES[settings.difficulty]) settings.difficulty = 'normal';
 /** What can be heard at each sound setting, and what it's called. */
 const SOUNDS = {
   all: {name: 'Music and effects', music: true, effects: true},
@@ -379,9 +376,10 @@ async function load() {
   state.racers.slice(1).forEach((r, i) => {
     r.driver = new Driver(r, state.route, 1, CPU_LANES[i]);
   });
-  setRivals(settings.rivals);
+  setDifficulty(settings.difficulty);
   setSound(settings.sound);
-  showOptions();
+  // Kept from the first visit, since after it a newcomer looks like a returning player.
+  saveSettings();
   warmShaders();
   selectTrack(state.tracks[0]);
   placeAtSpawn();
@@ -400,40 +398,15 @@ async function load() {
 
 /**
  * Sets how fast the CPU drivers are.
- * @param {string} level A key of RIVALS.
+ * @param {string} level A key of DIFFICULTIES.
  */
-function setRivals(level) {
-  settings.rivals = level;
+function setDifficulty(level) {
+  settings.difficulty = level;
   state.racers.slice(1).forEach((r, i) => {
-    r.driver.skill = RIVALS[level].skill[i];
-    r.driver.wait = RIVALS[level].wait;
-    r.driver.hurry = RIVALS[level].hurry;
+    r.driver.skill = DIFFICULTIES[level].skill[i];
+    r.driver.wait = DIFFICULTIES[level].wait;
+    r.driver.hurry = DIFFICULTIES[level].hurry;
   });
-}
-
-/** Finishing this far down the field, this many races running, eases the rivals off. */
-const STRUGGLE = {place: 4, races: 2};
-
-/**
- * Matches the rivals to the player, unless the player has set their level:
- * they step up from Easy once beaten, and ease off a player left behind.
- * @param {number} place Where the player just finished.
- * @return {string} What to tell the player, empty if nothing changed.
- */
-function matchRivals(place) {
-  if (settings.chosen) return '';
-  settings.behind = place >= STRUGGLE.place ? (settings.behind || 0) + 1 : 0;
-  let news = '';
-  if (settings.rivals === 'easy' && place === 1) {
-    setRivals('normal');
-    news = 'You beat the Easy rivals! They step up to Normal next race.';
-  } else if (settings.rivals !== 'easy' && settings.behind >= STRUGGLE.races) {
-    setRivals('easy');
-    settings.behind = 0;
-    news = 'Rivals set to Easy for next race. Change it in Options.';
-  }
-  saveSettings();
-  return news;
 }
 
 /** @param {string} level A key of SOUNDS. */
@@ -451,7 +424,7 @@ function saveSettings() {
 
 /** Shows each setting under its name on the Options page. */
 function showOptions() {
-  $('set-rivals').querySelector('small').textContent = RIVALS[settings.rivals].name;
+  $('set-difficulty').querySelector('small').textContent = DIFFICULTIES[settings.difficulty].name;
   $('set-assist').querySelector('small').textContent = settings.assist ? 'On' : 'Off';
   $('set-sound').querySelector('small').textContent = SOUNDS[settings.sound].name;
   // iPhones don't let a page fill the screen; there, adding it to the home screen does.
@@ -1170,7 +1143,6 @@ function finish(r) {
   const best = Number(recall(state.track.best));
   state.record = !best || r.finishTime < best;
   if (state.record) save(state.track.best, r.finishTime);
-  state.rivalNews = matchRivals(place);
   track(`race-finish/${place}`);
   state.resultsIn = RESULTS_AFTER;
 }
@@ -1236,16 +1208,14 @@ function showResults() {
 function renderResults() {
   const rows = standings(state.racers, state.route).map((r, i) => {
     const time = r.finishTime != null ? `<span class="led">${ledTime(r.finishTime)}</span>` : '<span>Racing</span>';
-    // A CPU out for payback is marked as a rival.
-    const rival = r.driver?.grudge ? ' <em class="rival">Rival</em>' : '';
-    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}${rival}</span>${time}</li>`;
+    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}</span>${time}</li>`;
   });
   $('results-list').innerHTML = rows.join('');
   const best = Number(recall(state.track.best));
   $('results-best').textContent = state.record ? 'New best time!' : best ? `Your best: ${formatTime(best)}` : '';
   const trick = state.bestTrick;
-  $('results-trick').textContent = state.rivalNews || (trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` :
-    'Land a trick off a jump for a boost');
+  $('results-trick').textContent = trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` :
+    'Land a trick off a jump for a boost';
 }
 
 /**
@@ -1821,9 +1791,8 @@ $('sheet-back').addEventListener('click', () => document.body.classList.remove('
 $('show-options').addEventListener('click', () => openOptions('menu'));
 $('pause-options').addEventListener('click', () => openOptions('pause'));
 $('options-back').addEventListener('click', closeOptions);
-$('set-rivals').addEventListener('click', () => {
-  setRivals(nextKey(RIVALS, settings.rivals));
-  settings.chosen = true;
+$('set-difficulty').addEventListener('click', () => {
+  setDifficulty(nextKey(DIFFICULTIES, settings.difficulty));
   saveSettings();
 });
 $('set-assist').addEventListener('click', () => {
