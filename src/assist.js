@@ -9,6 +9,8 @@
 const EDGE = {start: 0.35, full: 0.9};
 /** The strongest nudge, as a share of full steering: less than the player's own, who can always overrule it. */
 const NUDGE = 0.7;
+/** How much of the nudge is left when the player is steering the other way on purpose, and how hard that is. */
+const YIELD = {to: 0.35, steer: 0.25};
 /** Meters past the track's edge beyond which a driver is off on their own, and left to it. */
 const LET_GO = 3;
 /** How far ahead the nudge aims, in seconds of travel and at least, in meters. */
@@ -20,9 +22,10 @@ const LOOK = {seconds: 0.55, least: 8};
  * @param {!Object} track The route, with its half widths.
  * @param {number} index The route sample the kart is at.
  * @param {{x: number, z: number, heading: number, speed: number}} kart
+ * @param {number=} steer The player's own steering, -1 (right) to 1 (left).
  * @return {number} Steering to add to the player's, -1 (right) to 1 (left).
  */
-export function edgeNudge(track, index, kart) {
+export function edgeNudge(track, index, kart, steer = 0) {
   const half = track.half[index];
   const off = (kart.z - track.z[index]) * track.tx[index] - (kart.x - track.x[index]) * track.tz[index];
   const target = (index + Math.round(Math.max(LOOK.least, kart.speed * LOOK.seconds) / track.step)) % track.count;
@@ -34,7 +37,8 @@ export function edgeNudge(track, index, kart) {
   const near = Math.max(0, Math.min(1, (Math.abs(off) / half - EDGE.start) / (EDGE.full - EDGE.start)));
   // A corner coming up counts too: missing it is how the edge is reached.
   const missing = Math.min(1, Math.abs(turn) / 0.5);
-  return Math.max(-1, Math.min(1, -turn * 3)) * NUDGE * Math.max(near, missing);
+  const nudge = Math.max(-1, Math.min(1, -turn * 3)) * NUDGE * Math.max(near, missing);
+  return Math.abs(steer) > YIELD.steer && steer * nudge < 0 ? nudge * YIELD.to : nudge;
 }
 
 /** Seconds of each kind of trouble before a racer is put back on course. */

@@ -478,6 +478,10 @@ button {
   margin-left: -70px;
 }
 
+#options .menu-list {
+  width: min(520px, calc(100% + 70px));
+}
+
 .menu-list button {
   position: relative;
   padding: 9px 40px 10px 90px;
@@ -2269,7 +2273,8 @@ body:not(.touch) .pause-button {
     font-size: 1.3rem;
   }
 
-  .menu-list {
+  .menu-list,
+  #options .menu-list {
     grid-template-columns: 1fr 1fr;
     width: min(700px, calc(100% + 70px));
   }

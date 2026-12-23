@@ -43,8 +43,8 @@ const COUNTDOWN = 3;
  * after one ahead, as fractions of that. Then their lanes across the route.
  */
 const RIVALS = {
-  easy: {name: 'Easy', skill: [0.9, 0.86, 0.82, 0.78], wait: 0.22, hurry: 0.03},
-  normal: {name: 'Normal', skill: [0.98, 0.96, 0.94, 0.92], wait: 0.12, hurry: 0.1},
+  easy: {name: 'Easy', skill: [0.85, 0.79, 0.74, 0.69], wait: 0.12, hurry: 0.05},
+  normal: {name: 'Normal', skill: [0.98, 0.96, 0.94, 0.92], wait: 0.1, hurry: 0.12},
   hard: {name: 'Hard', skill: [1.04, 1.02, 1, 0.97], wait: 0.05, hurry: 0.12},
 };
 const CPU_LANES = [-1.3, 1.3, -0.6, 0.6];
@@ -119,7 +119,7 @@ const HINTS_KEY = 'washukart.hints';
 const SETTINGS_KEY = 'washukart.settings';
 /** What the player has chosen on the Options page: rivals is a key of RIVALS. */
 const settings = {
-  // Someone new starts against easy rivals, who step up once beaten; see stepUpRivals.
+  // Someone new starts against easy rivals, who step up once beaten; see matchRivals.
   rivals: recall(HINTS_KEY) || TRACKS.some((t) => recall(t.best)) ? 'normal' : 'easy',
   /** Whether the player chose the rivals' level, which then stays put. */
   chosen: false,
@@ -409,16 +409,29 @@ function setRivals(level) {
   });
 }
 
+/** Finishing this far down the field, this many races running, eases the rivals off. */
+const STRUGGLE = {place: 4, races: 2};
+
 /**
- * Lets a new player's rivals drive faster once they've been beaten, unless
- * the player has set their level.
- * @return {boolean} Whether they do now.
+ * Matches the rivals to the player, unless the player has set their level:
+ * they step up from Easy once beaten, and ease off a player left behind.
+ * @param {number} place Where the player just finished.
+ * @return {string} What to tell the player, empty if nothing changed.
  */
-function stepUpRivals() {
-  if (settings.chosen || settings.rivals !== 'easy') return false;
-  setRivals('normal');
+function matchRivals(place) {
+  if (settings.chosen) return '';
+  settings.behind = place >= STRUGGLE.place ? (settings.behind || 0) + 1 : 0;
+  let news = '';
+  if (settings.rivals === 'easy' && place === 1) {
+    setRivals('normal');
+    news = 'You beat the Easy rivals! They step up to Normal next race.';
+  } else if (settings.rivals !== 'easy' && settings.behind >= STRUGGLE.races) {
+    setRivals('easy');
+    settings.behind = 0;
+    news = 'Rivals set to Easy for next race. Change it in Options.';
+  }
   saveSettings();
-  return true;
+  return news;
 }
 
 /** @param {string} level A key of SOUNDS. */
@@ -805,7 +818,7 @@ function step(controls) {
       if (thought.respawn) respawn(r);
       if (thought.useItem && r.finishTime == null) useItem(r);
     } else if (settings.assist && racing && r.kart.grounded && !r.kart.drifting) {
-      const nudge = edgeNudge(state.route, r.progress.index, r.kart);
+      const nudge = edgeNudge(state.route, r.progress.index, r.kart, controls.steer);
       input = {...controls, steer: Math.max(-1, Math.min(1, controls.steer + nudge))};
     }
     r.kart.update(STEP, input, world);
@@ -1115,7 +1128,7 @@ function finish(r) {
   const best = Number(recall(state.track.best));
   state.record = !best || r.finishTime < best;
   if (state.record) save(state.track.best, r.finishTime);
-  state.steppedUp = place === 1 && stepUpRivals();
+  state.rivalNews = matchRivals(place);
   track(`race-finish/${place}`);
   state.resultsIn = RESULTS_AFTER;
 }
@@ -1189,8 +1202,8 @@ function renderResults() {
   const best = Number(recall(state.track.best));
   $('results-best').textContent = state.record ? 'New best time!' : best ? `Your best: ${formatTime(best)}` : '';
   const trick = state.bestTrick;
-  $('results-trick').textContent = state.steppedUp ? 'You beat the Easy rivals! They step up to Normal next race.' :
-    trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` : 'Land a trick off a jump for a boost';
+  $('results-trick').textContent = state.rivalNews || (trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` :
+    'Land a trick off a jump for a boost');
 }
 
 /**
