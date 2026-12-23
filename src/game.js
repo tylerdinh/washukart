@@ -59,7 +59,7 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
 const TRACKS = [
   {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop4', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
-  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky3', length: 'sky-length', bestId: 'sky-best',
+  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky4', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
 ];
 /** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
@@ -364,7 +364,7 @@ async function load() {
   const landing = profileLength(SKY_CIRCUIT.profile) - 14;
   const ground = {count: sky.count - landing, x: sky.x.slice(landing), z: sky.z.slice(landing)};
   const onTrack = [nearTrack(state.route, halfWidths(state.route), 2.4),
-    nearTrack(ground, new Float32Array(ground.count).fill(7), 2.4)];
+    nearTrack(ground, new Float32Array(ground.count).fill(SKY_CIRCUIT.field.half), 2.4)];
   const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z));
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear, state.route);
   state.world = world;

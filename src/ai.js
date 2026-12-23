@@ -11,8 +11,8 @@ import {covered} from './race.js';
 /** How the AI's top speed bends toward the player's distance, per meter of gap. */
 const CATCH_UP = 1 / 160;
 
-/** Samples past a one-way course's finish that drivers start to pull up. */
-const STOP_AFTER = 16;
+/** How fast a driver rolls away from a one-way course's finish, in m/s, and how many samples short of its end it has stopped. */
+const WIND_DOWN = {speed: 26, stop: 34};
 
 export class Driver {
   /**
@@ -78,9 +78,14 @@ export class Driver {
     if (Math.abs(diff) > 0.55 && kart.speed > 14) throttle = 0;
     if (Math.abs(diff) > 1.0 && kart.speed > 8) throttle = -0.6;
 
-    // At the end of a one-way course there's nothing left but to stop.
-    const over = t.open && progress.index > t.finish + STOP_AFTER;
-    if (over) throttle = kart.speed > 1 ? -1 : 0;
+    // Past a one-way course's finish it winds down, slower and slower, to a stop by the road's end.
+    const over = t.open && progress.index > t.finish;
+    if (over) {
+      const last = t.count - WIND_DOWN.stop;
+      const left = Math.max(0, Math.min(1, (last - progress.index) / (last - t.finish)));
+      const pace = left > 0 ? 4 + (WIND_DOWN.speed - 4) * left : 0;
+      throttle = kart.speed > pace + 6 ? -0.5 : kart.speed > pace ? 0 : pace && 0.4;
+    }
 
     this.stuckTime = !over && kart.speed < 1.5 ? this.stuckTime + dt : 0;
     const respawn = this.stuckTime > 1.6 || distance > 28;

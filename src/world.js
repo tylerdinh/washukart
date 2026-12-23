@@ -145,7 +145,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
   // The minimap and menus get their own coarser copy, with every road and path.
   const ground = paintGround(campus, 1, true);
   const steps = [];
-  group.add(roadMeshes(campus.ways, grids, steps));
+  group.add(roadMeshes(campus.ways, grids, steps, keepClear));
   const layOn = (polys, lift, overSteps = true) => {
     const {pos, uv, normal} = layAcross(polys, grids, overSteps ? steps : [], lift);
     return flatGeometry(pos, uv, normal);
@@ -270,10 +270,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
           g.fillStyle = '#fff';
           for (const poly of polys) fillRing(g, poly.flatMap(([x, z]) => [x, z]));
           const alpha = g.getImageData(0, 0, surface.width, surface.height).data;
-          // Stairs stay stairs, whatever runs over them.
-          for (let i = 0; i < layer.surface.length; i++) {
-            if (alpha[i * 4 + 3] > 127 && surface.data[i] !== Surface.STEPS) layer.surface[i] = kind;
-          }
+          for (let i = 0; i < layer.surface.length; i++) if (alpha[i * 4 + 3] > 127) layer.surface[i] = kind;
         },
       };
     },
@@ -877,9 +874,11 @@ function segmentsCross([ax, az, bx, bz], [cx, cz, dx, dz]) {
  * @param {!Array<!Object>} ways
  * @param {!Array<!GroundGrid>} grids
  * @param {!Array<!Tread>} steps Gets every stair tread.
+ * @param {function(number, number): boolean} keepClear Where the race track
+ *     runs, which stairs give way to.
  * @return {!THREE.Group}
  */
-function roadMeshes(ways, grids, steps) {
+function roadMeshes(ways, grids, steps, keepClear) {
   const groundAt = (x, z) => grids[0].heightAt(x, z);
   const level = pathLevels(ways.filter((w) => PATHS.has(w.t) && w.t !== 'steps'));
   const curb = [];
@@ -891,7 +890,11 @@ function roadMeshes(ways, grids, steps) {
   for (const w of ways) {
     const path = PATHS.has(w.t);
     if (!path) ribbon(curb, w.p, w.w + 1.2, 4, 4);
-    if (w.t === 'steps') stairs(treads, walls, steps, w.p, w.w, groundAt);
+    if (w.t === 'steps') {
+      stairs(treads, walls, steps, w.p, w.w, groundAt, keepClear);
+      // Paving under them, for where the stairs give way.
+      ribbon(paths[0], w.p, w.w, 1.6, 0);
+    }
     else if (path) ribbon(paths[level.get(w)], w.p, w.w, 1.6, 0);
     else ribbon(roads, w.p, w.w, 9, 9);
     if (w.w >= 10) dashes(lines, w.p, 0.28, 3, 3);
@@ -994,8 +997,9 @@ const STAIR_CLEARANCE = 0.09;
  * @param {!Array<number>} p The polyline.
  * @param {number} width
  * @param {function(number, number): number} groundAt
+ * @param {function(number, number): boolean} keepClear Where no steps may stand.
  */
-function stairs(treads, walls, tops, p, width, groundAt) {
+function stairs(treads, walls, tops, p, width, groundAt, keepClear) {
   const h = width / 2;
   const pieces = [];
   for (let i = 0; i + 3 < p.length; i += 2) {
@@ -1032,6 +1036,7 @@ function stairs(treads, walls, tops, p, width, groundAt) {
   };
   const below = ([x, z]) => groundAt(x, z) - 0.1;
   pieces.forEach(({corners: [a, b, c, d], y}, k) => {
+    if ([a, b, c, d].some(([x, z]) => keepClear(x, z))) return;
     treads.push(a[0], y, a[1], b[0], y, b[1], c[0], y, c[1], a[0], y, a[1], c[0], y, c[1], d[0], y, d[1]);
     tops.push({corners: [a, b, c, d], y});
     wall(a, b, below(a), below(b), y, y);

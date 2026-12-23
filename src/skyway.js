@@ -18,6 +18,19 @@ const FALL_REACH = 30;
 /** How fast a kart in the air is turned onto the deck's line, in radians a second. */
 const GUIDE = 0.6;
 const DECK_THICKNESS = 0.35;
+/**
+ * How far the deck is drawn above the height karts ride at: a hair, but where
+ * it leaves the ground as much as the road there, easing off over so many
+ * samples, so neither pokes through the other.
+ */
+const SURFACE = {deck: 0.03, road: 0.14, over: 10};
+/** How far a cut's deck tucks under the main one where they join. */
+const TUCK = 0.08;
+/** Meters of deck to each repeat of its panels, and of its chevrons, and how fast those run along it, in m/s. */
+const PANELS = 18;
+const CHEVRONS = {every: 9, speed: 5, share: 0.3, over: 0.03};
+/** How many strips across the deck is drawn in where it follows the ground, so it bends with it. */
+const STRIPS = 8;
 /** Deck slices per route sample, so ramps curve smoothly. */
 const SLICES = 4;
 const RAIL_HEIGHT = 0.7;
@@ -61,8 +74,9 @@ export class Skyway {
    * @param {!Array<!Array>} profile Its pieces, as SKYWAY in race.js.
    * @param {?number=} base A height its profile is measured up from, rather
    *     than the ground under it, so the deck runs level over hills.
+   * @param {?Object=} cut A cut across it, as SKY_CIRCUIT's in race.js.
    */
-  constructor(track, world, half, start, profile, base = null) {
+  constructor(track, world, half, start, profile, base = null, cut = null) {
     this.track = track;
     this.world = world;
     this.half = half;
@@ -96,7 +110,9 @@ export class Skyway {
       if (!this.cells.has(key)) this.cells.set(key, []);
       this.cells.get(key).push(k);
     }
+    if (cut) this.addCut(cut);
     this.build();
+    for (const c of this.cuts) this.buildCut(c);
   }
 
   /** @return {?number} The deck's height s samples in, above its base or the ground; null over a gap. */
@@ -169,7 +185,7 @@ export class Skyway {
   }
 
   /**
-   * Adds a cut: a narrow deck with no rails straight from one route sample
+   * Notes a cut: a narrow deck with no rails straight from one route sample
    * to another, rising and falling by its own profile along it.
    * @param {{from: number, to: number, half: number, profile: !Array<!Array>}} cut
    */
@@ -178,15 +194,30 @@ export class Skyway {
     const [ax, az, bx, bz] = [t.x[from], t.z[from], t.x[to], t.z[to]];
     const length = Math.hypot(bx - ax, bz - az);
     const fitted = fitProfile(profile, Math.round(length / t.step));
-    const cut = {ax, az, dx: (bx - ax) / length, dz: (bz - az) / length, length, half, profile: fitted,
-      n: profileLength(fitted)};
-    this.cuts.push(cut);
+    this.cuts.push({ax, az, dx: (bx - ax) / length, dz: (bz - az) / length, length, half, profile: fitted,
+      n: profileLength(fitted)});
+  }
+
+  /** Builds a cut's deck, from where it leaves the main deck to where it's back under it. */
+  buildCut(cut) {
+    const t = this.track;
+    const {ax, az, length, half, profile: fitted} = cut;
+    /** The main deck's top at a point, or null off it. */
+    const main = (x, z) => {
+      const at = this.locate(x, z);
+      const h = at ? this.elevation(at.s) : null;
+      return h === null ? null : this.top(x, z, h);
+    };
     const point = (s, side, h) => {
       const along = s / cut.n * length;
       const [px, pz] = [ax + cut.dx * along + cut.dz * side, az + cut.dz * along - cut.dx * side];
-      return new THREE.Vector3(px, this.top(px, pz, h), pz);
+      const under = main(px, pz);
+      const p = new THREE.Vector3(px, under === null ? this.top(px, pz, h) : under - TUCK, pz);
+      p.joined = under !== null;
+      return p;
     };
     const [deck, kicker] = this.deckMaterials;
+    const [chevrons, hot] = this.chevronMaterials;
     const belly = new THREE.MeshBasicMaterial({color: '#141a33', side: THREE.DoubleSide});
     let at = 0;
     for (const [n, from0, to0, how] of fitted) {
@@ -194,15 +225,28 @@ export class Skyway {
         const tops = [];
         const sides = [];
         const uv = [];
+        const marks = [];
+        const marksUv = [];
         const steps = Math.max(1, n * SLICES);
         for (let k = 0; k < steps; k++) {
           const [a, b] = [at + n * k / steps, at + n * (k + 1) / steps];
           const [ha, hb] = [elevation(fitted, Math.min(a + 1e-6, at + n - 1e-6)) + 0.03,
             elevation(fitted, Math.max(b - 1e-6, at + 1e-6)) + 0.03];
           const [la, ra, lb, rb] = [point(a, half, ha), point(a, -half, ha), point(b, half, hb), point(b, -half, hb)];
+          // Hidden under the main deck.
+          if (la.joined && ra.joined && lb.joined && rb.joined) continue;
           tops.push(la, lb, rb, la, rb, ra);
-          const [u0, u1] = [a * t.step / 8, b * t.step / 8];
+          // Its panels as near square as the main deck's.
+          const [u0, u1] = [a * t.step / (half * 2), b * t.step / (half * 2)];
           uv.push(0, u0, 0, u1, 1, u1, 0, u0, 1, u1, 1, u0);
+          const w = half * CHEVRONS.share * 1.4;
+          const [ca, da, cb, db] = [point(a, w, ha), point(a, -w, ha), point(b, w, hb), point(b, -w, hb)];
+          if (![ca, da, cb, db].some((p) => p.joined)) {
+            for (const p of [ca, da, cb, db]) p.y += CHEVRONS.over;
+            marks.push(ca, cb, db, ca, db, da);
+            const [v0, v1] = [a * t.step / CHEVRONS.every * 2, b * t.step / CHEVRONS.every * 2];
+            marksUv.push(0, v0, 0, v1, 1, v1, 0, v0, 1, v1, 1, v0);
+          }
           const down = (p) => p.clone().setY(p.y - DECK_THICKNESS);
           sides.push(la, down(la), down(lb), la, down(lb), lb, ra, rb, down(rb), ra, down(rb), down(ra),
             down(la), down(ra), down(rb), down(la), down(rb), down(lb));
@@ -213,6 +257,7 @@ export class Skyway {
         const top = new THREE.Mesh(g, rising ? kicker : deck);
         top.material.side = THREE.DoubleSide;
         this.group.add(top, new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(sides), belly));
+        this.addChevrons(marks, marksUv, rising ? hot : chevrons);
       }
       at += n;
     }
@@ -427,10 +472,29 @@ export class Skyway {
     return this.half[this.sample(s)] + DECK_EDGE;
   }
 
+  /** Lays the glowing chevrons that run along the middle of a deck. */
+  addChevrons(points, uv, material) {
+    if (!points.length) return;
+    const g = new THREE.BufferGeometry().setFromPoints(points);
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const mesh = new THREE.Mesh(g, material);
+    mesh.renderOrder = 1;
+    this.group.add(mesh);
+  }
+
+  /** @return {number} How far the deck is drawn above where karts ride, s samples in. */
+  lift(s) {
+    if (this.base !== null) return SURFACE.deck;
+    return SURFACE.road + (SURFACE.deck - SURFACE.road) * Math.min(1, s / SURFACE.over);
+  }
+
   /** Builds the deck, its rails, the hoops over the gaps and the boost pads. */
   build() {
     const deck = new THREE.MeshBasicMaterial({map: deckTexture()});
-    const kicker = new THREE.MeshBasicMaterial({map: deckTexture('#ff7a1a')});
+    const kicker = new THREE.MeshBasicMaterial({map: deckTexture('#6f5a80')});
+    const glowing = (color) => new THREE.MeshBasicMaterial({map: chevronTexture(color), transparent: true, depthWrite: false,
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4});
+    this.chevronMaterials = [glowing('#8fe0ff'), glowing('#ff9a3c')];
     const belly = new THREE.MeshBasicMaterial({color: '#141a33'});
     const rails = [new THREE.MeshBasicMaterial({color: '#ff2e3c'}), new THREE.MeshBasicMaterial({color: '#28e08a'})];
     const glow = new THREE.MeshBasicMaterial({color: '#7fd8ff', transparent: true, opacity: 0.35,
@@ -514,6 +578,8 @@ export class Skyway {
     const railQuads = [[], []];
     const glows = [];
     const uv = [];
+    const marks = [];
+    const marksUv = [];
     const t = this.track;
     for (let n = 0; n < steps; n++) {
       const [a, b] = [s0 + (s1 - s0) * n / steps, s0 + (s1 - s0) * (n + 1) / steps];
@@ -522,16 +588,30 @@ export class Skyway {
       const hb = this.elevation(Math.max(b - 1e-6, s0 + 1e-6));
       const [wa, wb] = [this.width(a), this.width(b)];
       const corners = (s, w, h) => [this.point(s, w, h), this.point(s, -w, h)];
-      const [la, ra] = corners(a, wa, ha + 0.03);
-      const [lb, rb] = corners(b, wb, hb + 0.03);
-      tops.push(la, lb, rb, la, rb, ra);
-      const [u0, u1] = [a * t.step / 8, b * t.step / 8];
-      uv.push(0, u0, 0, u1, 1, u1, 0, u0, 1, u1, 1, u0);
+      const [la, ra] = corners(a, wa, ha + this.lift(a));
+      const [lb, rb] = corners(b, wb, hb + this.lift(b));
+      const [u0, u1] = [a * t.step / PANELS, b * t.step / PANELS];
+      const strips = this.base === null ? STRIPS : 1;
+      for (let k = 0; k < strips; k++) {
+        const [p, q] = [k / strips, (k + 1) / strips];
+        const across = (s, w, h, f) => this.point(s, w * (1 - 2 * f), h + this.lift(s));
+        const [pa, pb, qb, qa] = [across(a, wa, ha, p), across(b, wb, hb, p), across(b, wb, hb, q), across(a, wa, ha, q)];
+        tops.push(pa, pb, qb, pa, qb, qa);
+        uv.push(p, u0, p, u1, q, u1, p, u0, q, u1, q, u0);
+      }
+      const share = CHEVRONS.share;
+      const [ca, da] = corners(a, wa * share, ha + this.lift(a) + CHEVRONS.over);
+      const [cb, db] = corners(b, wb * share, hb + this.lift(b) + CHEVRONS.over);
+      marks.push(ca, cb, db, ca, db, da);
+      const [v0, v1] = [a * t.step / CHEVRONS.every, b * t.step / CHEVRONS.every];
+      marksUv.push(0, v0, 0, v1, 1, v1, 0, v0, 1, v1, 1, v0);
       const down = (p) => p.clone().setY(p.y - DECK_THICKNESS);
       sides.push(la, down(la), down(lb), la, down(lb), lb, ra, rb, down(rb), ra, down(rb), down(ra));
       unders.push(down(la), down(ra), down(rb), down(la), down(rb), down(lb));
       for (const [k, [pa, pb]] of [[la, lb], [ra, rb]].entries()) {
         if (this.open((a + b) / 2)) break;
+        // Left open where a cut comes through.
+        if (this.onCut(pa.x, pa.z, 0.4) || this.onCut(pb.x, pb.z, 0.4)) continue;
         const up = (p) => p.clone().setY(p.y + RAIL_HEIGHT);
         railQuads[k].push(pa, up(pa), up(pb), pa, up(pb), pb);
       }
@@ -555,6 +635,7 @@ export class Skyway {
     };
     const deckMesh = mesh(tops, top, uv);
     deckMesh.material.side = THREE.DoubleSide;
+    this.addChevrons(marks, marksUv, this.chevronMaterials[top === this.deckMaterials[1] ? 1 : 0]);
     mesh(sides, belly).material.side = THREE.DoubleSide;
     mesh(unders, belly);
     railQuads.forEach((quads, k) => (mesh(quads, rails[k]).material.side = THREE.DoubleSide));
@@ -608,7 +689,7 @@ export class Skyway {
   padAt(s, side = 0) {
     const t = this.track;
     const i = this.sample(s);
-    const h = this.elevation(s) + 0.06;
+    const h = this.elevation(s) + this.lift(s) + 0.05;
     const [l, w] = [1.6, 1.4];
     const quad = [this.point(s - l / t.step, side + w, h), this.point(s + l / t.step, side + w, h),
       this.point(s + l / t.step, side - w, h), this.point(s - l / t.step, side - w, h)];
@@ -628,16 +709,19 @@ export class Skyway {
     for (const g of this.padMeshes || []) {
       const m = new THREE.Mesh(g, material);
       m.material.side = THREE.DoubleSide;
+      // Over the chevrons under it, and never flickering through the deck far off.
+      Object.assign(m.material, {polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8});
+      m.renderOrder = 2;
       this.group.add(m);
     }
   }
 
   /**
-   * Scrolls the deck's light panels.
+   * Runs the chevrons along the deck.
    * @param {number} time Seconds.
    */
   update(time) {
-    for (const m of this.deckMaterials) m.map.offset.y = -time * 0.6;
+    for (const m of this.chevronMaterials) m.map.offset.y = -(time * CHEVRONS.speed / CHEVRONS.every) % 1;
   }
 }
 
@@ -651,37 +735,68 @@ function hoopRise(beyond) {
   return 0.6 + BOOSTED.climb * t - BOOSTED.gravity / 2 * t * t;
 }
 
+/** The sharpness of the deck's textures seen at a slant. */
+const ANISOTROPY = 8;
+
 /**
- * @param {string=} accent The chevrons' color.
+ * @param {string=} fill The panels' color.
  * @return {!THREE.CanvasTexture} The deck: dark glass panels edged in light,
- *     with chevrons down the middle.
+ *     u across it and v along it, with a white line down each side.
  */
-function deckTexture(accent = '#7fd8ff') {
+function deckTexture(fill = '#4a5a8a') {
+  const size = 1024;
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
+  c.width = c.height = size;
   const g = c.getContext('2d');
-  g.fillStyle = '#121a3a';
-  g.fillRect(0, 0, 64, 128);
-  g.strokeStyle = 'rgba(127, 216, 255, 0.55)';
-  g.lineWidth = 2;
-  for (let y = 0; y < 128; y += 32) g.strokeRect(3, y + 3, 58, 26);
-  g.fillStyle = accent;
-  for (const y of [8, 72]) {
-    g.beginPath();
-    g.moveTo(16, y + 20);
-    g.lineTo(32, y + 6);
-    g.lineTo(48, y + 20);
-    g.lineTo(48, y + 28);
-    g.lineTo(32, y + 14);
-    g.lineTo(16, y + 28);
-    g.fill();
+  g.fillStyle = '#2b3558';
+  g.fillRect(0, 0, size, size);
+  const cell = size / 8;
+  for (let i = 0; i < 8; i++) {
+    for (let j = 0; j < 8; j++) {
+      const [x, y] = [i * cell, j * cell];
+      g.fillStyle = fill;
+      g.fillRect(x + 4, y + 4, cell - 8, cell - 8);
+      // Every other panel a shade lighter, so the deck shows its speed.
+      if ((i + j) % 2) {
+        g.fillStyle = 'rgba(160, 200, 255, 0.07)';
+        g.fillRect(x + 4, y + 4, cell - 8, cell - 8);
+      }
+      g.strokeStyle = 'rgba(127, 216, 255, 0.4)';
+      g.lineWidth = 3;
+      g.strokeRect(x + 7, y + 7, cell - 14, cell - 14);
+    }
   }
   g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 3, 128);
-  g.fillRect(61, 0, 3, 128);
+  g.fillRect(0, 0, 30, size);
+  g.fillRect(size - 30, 0, 30, size);
   const texture = new THREE.CanvasTexture(c);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.NearestFilter;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = ANISOTROPY;
+  return texture;
+}
+
+/**
+ * @param {string} color
+ * @return {!THREE.CanvasTexture} A chevron pointing along v, on nothing.
+ */
+function chevronTexture(color) {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(20, 390);
+  g.lineTo(256, 170);
+  g.lineTo(492, 390);
+  g.lineTo(492, 300);
+  g.lineTo(256, 80);
+  g.lineTo(20, 300);
+  g.fill();
+  const texture = new THREE.CanvasTexture(c);
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = ANISOTROPY;
   return texture;
 }

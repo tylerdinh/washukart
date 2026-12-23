@@ -17,6 +17,8 @@ import {Surface} from './world.js';
 
 /** How high each layer of the course sits above the ground, in meters. */
 const LIFT = {dirt: 0.115, track: 0.12, line: 0.125, pad: 0.13};
+/** Lighter and cooler than the campus roads, so the track stands out from them. */
+const TRACK_TINT = new THREE.Color(1.35, 1.38, 1.5);
 const CURB_WIDTH = 0.9;
 const EDGE_LINE = 0.25;
 /** How far outside the track's edge the barriers stand. */
@@ -65,13 +67,15 @@ const GROUND_FLIGHT = 15;
 const SKY_HALF = 7;
 /** Samples before the last flight's end that the ground under it is paved from. */
 const TOUCHDOWN = 14;
+/** Samples over which a one-way course's road fades in where karts land on it, and out at its end. */
+const FADE = {in: 9, out: 26};
 
 /** The race course. */
 export class Course {
   /**
    * @param {!Object} track The route, from buildTrack, with its clearance.
    * @param {!Object} world The campus, from buildWorld.
-   * @param {?{profile: !Array<!Array>, base: number, cut: ?Object}=} sky
+   * @param {?{profile: !Array<!Array>, base: number, cut: ?Object, field: !Object}=} sky
    *     For a course that starts in the sky: its deck's profile, as SKYWAY's
    *     in race.js, the height that's measured from, and a cut across it, as
    *     SKY_CIRCUIT's.
@@ -83,7 +87,7 @@ export class Course {
     /** The course's own barriers, ramps and surface, set out while it's shown. */
     this.layer = world.course(this.sky);
     this.group = new THREE.Group();
-    this.half = sky ? skyHalves(track.count, sky.profile) : halfWidths(track);
+    this.half = sky ? skyHalves(track.count, sky) : halfWidths(track);
     track.half = this.half;
     /** Whether a point is on the track or its curbs, anywhere round the lap. */
     this.onCourse = nearTrack(track, this.half, BARRIER_OFFSET - 0.2);
@@ -147,8 +151,8 @@ export class Course {
   /** @return {boolean} Whether route sample i runs on open ground, where the track is painted on it. */
   laid(i) {
     if (this.sky) return i >= this.skyway.length - TOUCHDOWN;
-    // The first of the Skyway's climb hides the road's edge under it.
-    return !this.indoors(i) && !(this.skyway.covers(i) && this.skyway.covers(i - 2));
+    // The garage's last sample is where its ramp meets the road again.
+    return (!this.indoors(i) || i === this.track.at.garageOut) && !this.skyway.covers(i);
   }
 
   /**
@@ -175,8 +179,7 @@ export class Course {
    */
   addSkyRun({profile, base, cut}) {
     const t = this.track;
-    this.skyway = new Skyway(t, this.world, this.half, 0, profile, base);
-    if (cut) this.skyway.addCut(cut);
+    this.skyway = new Skyway(t, this.world, this.half, 0, profile, base, cut);
     this.layer.addRamp((x, z) => this.skyway.heightAt(x, z));
     this.group.add(this.skyway.group);
     this.skyway.paintPads(new THREE.MeshBasicMaterial({map: this.padTexture}));
@@ -224,13 +227,14 @@ export class Course {
    * @param {!Array<!Array<number>>} b
    * @param {number} along Meters per texture tile along the route.
    * @param {function(number): !Array<number>} across Texture v at a and at b for each sample.
+   * @param {function(number): boolean=} only Which samples to take.
    * @return {!Array<!Array<!Array<number>>>}
    */
-  strip(a, b, along, across) {
+  strip(a, b, along, across, only = (i) => this.fading(i) === null) {
     const t = this.track;
     const quads = [];
     for (let i = 0; i < (t.open ? t.count - 1 : t.count); i++) {
-      if (!this.laid(i)) continue;
+      if (!this.laid(i) || !only(i)) continue;
       const j = (i + 1) % t.count;
       const [u0, u1] = [i * t.step / along, (i + 1) * t.step / along];
       const [va0, vb0] = across(i);
@@ -240,6 +244,32 @@ export class Course {
     return quads;
   }
 
+  /** @return {?number} How solid the road is at sample i as it fades in or out, 0 to 1, or null where it doesn't. */
+  fading(i) {
+    if (!this.sky) return null;
+    const from = i - (this.skyway.length - TOUCHDOWN);
+    const left = this.track.count - 1 - i;
+    if (from < FADE.in) return Math.max(0, from / FADE.in);
+    return left < FADE.out ? left / FADE.out : null;
+  }
+
+  /** Lays the ends of a one-way course's road, dissolving into the grass, and makes them road to drive on too. */
+  fadeEnds(left, right, asphalt) {
+    const t = this.track;
+    const start = this.skyway.length - TOUCHDOWN;
+    for (const [from, to, faded] of [[start, start + FADE.in, true], [t.count - 1 - FADE.out, t.count - 1, false]]) {
+      const quads = [];
+      for (let i = from; i < to; i++) {
+        const [u0, u1] = [(i - from) / (to - from), (i + 1 - from) / (to - from)];
+        quads.push([[...left[i], u0, 0], [...left[i + 1], u1, 0], [...right[i + 1], u1, 1], [...right[i], u0, 1]]);
+      }
+      const material = new THREE.MeshLambertMaterial({map: fadeTexture(asphalt.image, (to - from) * t.step, this.half[to - 1] * 2, faded),
+        color: TRACK_TINT, transparent: true, depthWrite: false});
+      this.lay(quads, LIFT.track, material, 7, true);
+      this.layer.paveCourse(quads, Surface.ROAD);
+    }
+  }
+
   /** Lays the track surface, its edge lines and the curbs, and makes it all fast going. */
   paveTrack() {
     const h = (i) => this.half[i];
@@ -247,8 +277,8 @@ export class Course {
     const right = this.edge(-1, h);
     const surface = this.strip(left, right, 9, (i) => [0, this.half[i] * 2 / 9]);
     const asphalt = asphaltTexture();
-    // Lighter and cooler than the campus roads, so the track stands out from them.
-    this.lay(surface, LIFT.track, new THREE.MeshLambertMaterial({map: asphalt, color: new THREE.Color(1.35, 1.38, 1.5)}), 7);
+    this.lay(surface, LIFT.track, new THREE.MeshLambertMaterial({map: asphalt, color: TRACK_TINT}), 7, true);
+    if (this.sky) this.fadeEnds(left, right, asphalt);
 
     const lines = [];
     const curbs = [];
@@ -257,8 +287,8 @@ export class Course {
       lines.push(...this.strip(edge, this.edge(side, (i) => h(i) - EDGE_LINE), 4, () => [0, 1]));
       curbs.push(...this.strip(edge, this.edge(side, (i) => h(i) + CURB_WIDTH), 3, () => [0, 1]));
     }
-    this.lay(lines, LIFT.line, new THREE.MeshLambertMaterial({color: '#f1f1ec'}), 8);
-    this.lay(curbs, LIFT.track, new THREE.MeshLambertMaterial({map: curbTexture()}), 7);
+    this.lay(lines, LIFT.line, new THREE.MeshLambertMaterial({color: '#f1f1ec'}), 8, true);
+    this.lay(curbs, LIFT.track, new THREE.MeshLambertMaterial({map: curbTexture()}), 7, true);
     this.layer.paveCourse([...surface, ...curbs], Surface.ROAD);
   }
 
@@ -331,6 +361,7 @@ export class Course {
         const last = run[run.length - 1];
         const jump = last && Math.hypot(x - last[0], z - last[1]) > t.step * 2.5;
         const open = !walled && this.shortcutSide(k, 9) !== side && !this.onCourse(x, z) && !jump && this.laid(k) &&
+            this.fading(k) === null &&
             !this.skyway.covers(k);
         if (open && i < t.count) run.push([x, z]);
         if (!open || i === t.count) {
@@ -447,7 +478,7 @@ export class Course {
       spots.push(i);
       this.taken.push(i);
     }
-    const quads = [];
+    const [aloft, grounded] = [[], []];
     spots.forEach((i, n) => {
       const offset = (n % 2 ? 1 : -1) * this.half[i] * 0.4;
       const [tx, tz] = [t.tx[i], t.tz[i]];
@@ -455,18 +486,18 @@ export class Course {
       this.springs.push({x, z, tx, tz, pop: this.sky ? SPRING.pop : SPRING.groundPop});
       const corner = (a, b) => [x + a * tx - b * tz, z + a * tz + b * tx];
       const {halfLength: l, halfWidth: w} = SPRING;
-      quads.push([[...corner(-l, -w), 0, 0], [...corner(l, -w), 1, 0], [...corner(l, w), 1, 1], [...corner(-l, w), 0, 1]]);
+      (this.skyway.covers(i) ? aloft : grounded).push(
+          [[...corner(-l, -w), 0, 0], [...corner(l, -w), 1, 0], [...corner(l, w), 1, 1], [...corner(-l, w), 0, 1]]);
     });
     // Both sides drawn: a flat quad laid by hand on the sky's deck can face either way.
-    const material = new THREE.MeshBasicMaterial({map: springTexture(), side: THREE.DoubleSide});
-    if (this.sky) {
-      for (const quad of quads) {
-        const mesh = new THREE.Mesh(flatQuad(quad.map(([x, z, u, v]) => [x, this.floorAt(x, z) + 0.06, z, u, v])), material);
-        this.group.add(mesh);
-      }
-    } else {
-      this.lay(quads, LIFT.pad, material, 9, true);
+    const material = () => new THREE.MeshBasicMaterial({map: springTexture(), side: THREE.DoubleSide, polygonOffset: true,
+      polygonOffsetFactor: -2, polygonOffsetUnits: -8});
+    for (const quad of aloft) {
+      const mesh = new THREE.Mesh(flatQuad(quad.map(([x, z, u, v]) => [x, this.floorAt(x, z) + 0.08, z, u, v])), material());
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
     }
+    if (grounded.length) this.lay(grounded, LIFT.pad, material(), 9, true);
   }
 
   /** Two kickers on one side of the deck, for a kart that wants more air, in the sky. */
@@ -1008,11 +1039,11 @@ export class Course {
  * The half width of a course in the sky at each sample: as its profile's
  * pieces call for, easing from one to the next.
  * @param {number} count Samples in the course.
- * @param {!Array<!Array>} profile
+ * @param {{profile: !Array<!Array>, field: {from: number, half: number}}} sky
  * @return {!Float32Array}
  */
-function skyHalves(count, profile) {
-  const raw = new Float32Array(count).fill(SKY_HALF);
+function skyHalves(count, {profile, field}) {
+  const raw = Float32Array.from({length: count}, (_, i) => (i < field.from ? SKY_HALF : field.half));
   let at = 0;
   for (const [length, , , , options] of profile) {
     for (let k = at; k < at + length && k < count; k++) raw[k] = options?.wide ?? SKY_HALF;
@@ -1021,7 +1052,7 @@ function skyHalves(count, profile) {
   const EASE = 10;
   return Float32Array.from(raw, (_, i) => {
     let sum = 0;
-    for (let k = -EASE; k <= EASE; k++) sum += raw[(i + k + count) % count];
+    for (let k = -EASE; k <= EASE; k++) sum += raw[Math.max(0, Math.min(count - 1, i + k))];
     return sum / (EASE * 2 + 1);
   });
 }
@@ -1064,7 +1095,7 @@ function golfCart() {
   return group;
 }
 
-/** @return {!THREE.CanvasTexture} A spring pad: green, coiled, with arrows pointing up. */
+/** @return {!THREE.CanvasTexture} A spring pad: green, coiled, with an arrow pointing along u. */
 function springTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -1080,13 +1111,13 @@ function springTexture() {
   }
   g.fillStyle = '#ffffff';
   g.beginPath();
-  g.moveTo(64, 30);
-  g.lineTo(92, 64);
-  g.lineTo(74, 64);
-  g.lineTo(74, 98);
-  g.lineTo(54, 98);
-  g.lineTo(54, 64);
-  g.lineTo(36, 64);
+  g.moveTo(98, 64);
+  g.lineTo(64, 36);
+  g.lineTo(64, 54);
+  g.lineTo(30, 54);
+  g.lineTo(30, 74);
+  g.lineTo(64, 74);
+  g.lineTo(64, 92);
   g.closePath();
   g.fill();
   const texture = new THREE.CanvasTexture(c);
@@ -1136,6 +1167,45 @@ function boxTexture() {
     g.stroke();
   }
   return new THREE.CanvasTexture(c);
+}
+
+/**
+ * The road's end, u along it once: asphalt breaking up into nothing.
+ * @param {!HTMLCanvasElement} asphalt
+ * @param {number} length The stretch's length and width, in meters.
+ * @param {number} width
+ * @param {boolean} fadeIn Whether it fades in along u, rather than out.
+ * @return {!THREE.CanvasTexture}
+ */
+function fadeTexture(asphalt, length, width, fadeIn) {
+  const PER_METER = 24;
+  const TILE = 9;
+  const c = document.createElement('canvas');
+  c.width = Math.round(length * PER_METER);
+  c.height = Math.round(width * PER_METER);
+  const g = c.getContext('2d');
+  const tile = TILE * PER_METER;
+  for (let x = 0; x < c.width; x += tile) for (let y = 0; y < c.height; y += tile) g.drawImage(asphalt, x, y, tile, tile);
+  g.globalCompositeOperation = 'destination-out';
+  const [solid, gone] = fadeIn ? [c.width, 0] : [0, c.width];
+  const fade = g.createLinearGradient(solid, 0, gone, 0);
+  fade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  fade.addColorStop(0.35, 'rgba(0, 0, 0, 0.15)');
+  fade.addColorStop(0.95, 'rgba(0, 0, 0, 1)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, c.width, c.height);
+  // Tufts of grass coming through, thicker toward the end.
+  for (let n = 0; n < 2600; n++) {
+    const u = Math.sqrt(Math.random());
+    g.globalAlpha = 0.25 + 0.5 * u;
+    g.beginPath();
+    g.ellipse(solid + (gone - solid) * u, Math.random() * c.height, 4 + Math.random() * 16, 2 + Math.random() * 6, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
 }
 
 /** @return {!THREE.CanvasTexture} Red and white rumble-strip blocks, one of each per tile. */

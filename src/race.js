@@ -179,7 +179,8 @@ export const SKYWAY = [
  * over the East End, up one huge ramp and off the top; a long fall ends on
  * Brookings Hall's roof, where a last ramp throws the karts west over the
  * Quad, into the sunset, to the lawn by Olin Library and round Graham
- * Chapel to the finish in the middle of Mudd Field.
+ * Chapel to the finish on Mudd Field. Past it the road loops back across
+ * the field for the karts to wind down, and fades out into the grass.
  * Its shape is a curve through points, and its deck's height, above base, is
  * in pieces as SKYWAY's; past the last piece it runs on the ground.
  */
@@ -188,10 +189,14 @@ export const SKY_CIRCUIT = {
     [130, 80], [190, 110], [270, 130], [340, 90], [362, 10], [385, -52], [450, -88], [525, -62], [600, -40], [668, -72],
     [706, -140], [722, -220], [738, -300], [736, -360], [700, -398], [640, -388], [580, -366.3], [508, -340.2],
     [347, -276.2], [323, -267.5], [299, -258.8], [165, -214.5], [132, -206.5], [98, -206], [66, -213], [42, -228], [27, -250],
-    [12, -275], [-10, -299], [-42, -319], [-85, -331], [-135, -335], [-185, -331], [-232, -320], [-270, -304]],
+    [12, -275], [-10, -299], [-42, -318], [-85, -331], [-135, -337],
+    [-185, -338], [-226, -335], [-252, -324], [-260, -309], [-250, -297], [-225, -292], [-190, -293], [-150, -297],
+    [-115, -302], [-85, -306]],
   /** The samples of its start line and its finish. */
   line: 16,
-  finish: 1371,
+  finish: 1379,
+  /** The sample the road starts to widen at as it comes onto Mudd Field, and half its width there. */
+  field: {from: 1300, half: 9.5},
   /** The height its deck is measured up from, in the campus's own meters: clear of the roofs it passes over. */
   base: 31,
   profile: [
