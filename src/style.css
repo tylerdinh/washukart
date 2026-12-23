@@ -820,11 +820,6 @@ body:not(.touch) .touch-only,
   align-items: start;
 }
 
-.trick-page .goal,
-.trick-page .note {
-  grid-column: 1 / -1;
-}
-
 .pane[data-pane='controls'] > .goal {
   margin: 8px 0 0;
 }
@@ -881,12 +876,6 @@ body:not(.touch) .touch-only,
 
 .hint:empty {
   display: none;
-}
-
-.note {
-  margin: 12px 0 0;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .help {
