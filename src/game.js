@@ -996,7 +996,6 @@ function playerEvents(events) {
         // The Ascendant tricks hold the moment longer, and hit harder.
         state.slowmo = grab.ascendant ? SLOWMO_ASCENDANT : SLOWMO;
         state.shake = Math.max(state.shake, grab.ascendant ? 0.6 : 0.3);
-        if (grab.ascendant) play('roar');
       }
     } else if (e === 'trick') {
       learn('air');
@@ -1278,7 +1277,7 @@ function useItem(r) {
   } else if (item === 'roar') {
     r.kart.gesture('pump', 0.8);
     if (r.isPlayer) {
-      play('roar');
+      play('shockwave');
       state.shake = Math.max(state.shake, 0.6);
     }
   } else if (item === 'shuttle') {
