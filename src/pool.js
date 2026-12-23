@@ -28,6 +28,8 @@ const BACK = {half: 6.7, lanes: 5};
 const RAMP = {length: 21, over: 2.4, climb: 10.5, hoops: 2};
 /** The window out: how high it is, and half its width. */
 const WINDOW = {height: 5.8, half: 7.2};
+/** Rails that funnel karts on the ramp in through the window: how far back they start, and their half gap, height and top. */
+const GUIDES = {length: 9, half: 5.8, height: 0.7, top: 6};
 /** How far inside the window a camera starts ducking under its top, in meters. */
 const DOORWAY = 12;
 /** The glass roof: where it starts along the lanes, its length, half its width and its panes' size. */
@@ -230,6 +232,13 @@ export class Pool {
     this.roofAndWindow();
     const [l, r] = [this.at(out, middle - WINDOW.half), this.at(out, middle + WINDOW.half)];
     walls.add(...l, ...r, this.deck - 0.6);
+    // The ramp is as wide as the window, so without these its edges lead into the wall beside it.
+    const lip = this.floor(out, middle);
+    for (const side of [-1, 1]) {
+      const [p, q] = [[out + GUIDES.length, middle + side * BACK.half], [out + 0.1, middle + side * GUIDES.half]];
+      walls.add(...this.at(...p), ...this.at(...q), lip + GUIDES.top, -Infinity);
+      add(this.upright(p, q, lip, lip + GUIDES.height, basic({map: turnTexture()}), 5));
+    }
   }
 
   /**
