@@ -85,8 +85,8 @@ const UNDER = 2;
  */
 export let CourseLayer;
 
-/** Where the sun sets: just over the horizon, straight ahead of a kart leaping off Brookings's roof. */
-export const SUNSET_DIRECTION = new THREE.Vector3(-0.945, 0.1, 0.31);
+/** Where the sun sets: just over the horizon, straight ahead of a kart leaping off Brookings's tower. */
+export const SUNSET_DIRECTION = new THREE.Vector3(-0.975, 0.1, 0.2);
 /** How high above the ground a course's barriers stop a kart: a jump clears them. */
 const BARRIER_TOP = 5;
 /** How far above the ground a kart on a course in the sky clears the campus's walls and trees. */
@@ -122,7 +122,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
   let active = null;
   const garage = route && new Garage(route, route.at, groundAt);
   const rec = route && campus.buildings.find((b) => b.n === 'Sumers Recreation Center');
-  const pool = rec ? new Pool(route, route.at.poolIn, route.at.poolOut, rec, groundAt) : null;
+  const pool = rec ? new Pool(route, rec, groundAt) : null;
   if (garage) grids[0].holes = garage.holes;
   // A body's own height, when given, tells the garage's floor from the lawn over it.
   const heightAt = (x, z, at = Infinity) => {

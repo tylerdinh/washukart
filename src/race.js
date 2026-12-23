@@ -160,7 +160,8 @@ export function halfWidths(track) {
  * whatever is left. Other options: open (no rails, so a wide line risks
  * falling), wide (the track's half width there), edgePads (boost pads along
  * alternate outer edges, tempting a kart toward the drop), boosts (a row of
- * pads across it every so many samples), and on a gap,
+ * pads across it every so many samples), stone (built of Brookings's own
+ * limestone, with battlements for rails), and on a gap,
  * hoops (how many hang along the boosted flight over it) and aim (a flight
  * steered to come down so many samples past the gap, however fast it left).
  * @type {!Array<!Array<(number|string|null)>>}
@@ -194,7 +195,7 @@ export function skywayProfile(at) {
  * The Sky Circuit: a one-way run from high over campus to the ground. A lap
  * of kickers, a wide downhill sweeper and an S-bend for drifting leads out
  * over the East End, up one huge ramp and off the top; a long fall ends on
- * Brookings Hall's roof, where a last ramp throws the karts west over the
+ * top of Brookings Hall's tower, where a last ramp throws the karts west over the
  * Quad, into the sunset, to the lawn by Olin Library and round Graham
  * Chapel to the finish on Mudd Field. Past it the road loops back across
  * the field for the karts to wind down, and fades out into the grass.
@@ -204,16 +205,17 @@ export function skywayProfile(at) {
 export const SKY_CIRCUIT = {
   points: [[232, -48], [190, -49.5], [150, -50], [-30, -50], [-100, -20], [-130, 50], [-100, 120], [-20, 150], [70, 130],
     [130, 80], [190, 110], [270, 130], [340, 90], [362, 10], [385, -52], [450, -88], [525, -62], [600, -40], [668, -72],
-    [706, -140], [722, -220], [738, -300], [736, -360], [700, -398], [640, -388], [580, -366.3], [508, -340.2],
-    [347, -276.2], [323, -267.5], [299, -258.8], [165, -214.5], [132, -206.5], [98, -206], [66, -213], [42, -228], [27, -250],
+    [716, -88], [744, -122], [748, -163], [732, -200], [704, -219], [680, -223.2], [620, -223.2], [560, -223.2],
+    [510, -223.2], [425, -223.2], [341, -223.2], [320, -223.2], [299, -223.2], [232, -219.6], [165, -216], [132, -209],
+    [98, -207], [66, -213], [42, -228], [27, -250],
     [12, -275], [-10, -299], [-42, -318], [-85, -331], [-135, -337],
     [-185, -338], [-226, -335], [-252, -324], [-260, -309], [-250, -297], [-225, -292], [-190, -293], [-150, -297],
     [-115, -302], [-85, -306]],
   /** The samples of its start line and its finish. */
   line: 16,
-  finish: 1379,
+  finish: 1292,
   /** The sample the road starts to widen at as it comes onto Mudd Field, and half its width there. */
-  field: {from: 1300, half: 9.5},
+  field: {from: 1226, half: 9.5},
   /** The height its deck is measured up from, in the campus's own meters: clear of the roofs it passes over. */
   base: 31,
   profile: [
@@ -225,10 +227,11 @@ export const SKY_CIRCUIT = {
     // Out over the East End.
     [6, 12, 12, 'line'], [3, 12, 13.4, 'line'], [9, null, null, 'gap', {hoops: 2}], [45, 10.5, 5, 'ease'],
     [92, 5, 5, 'line', {open: true, wide: 11, edgePads: true}], [76, 5, 5, 'wave', {amp: 1.3, count: 5}],
-    [80, 5, 12, 'ease'], [41, 12, 12, 'line'], [73, 12, 12, 'line', {wide: 10}],
-    // The huge ramp, the fall, Brookings's roof and the leap into the sunset.
-    [85, 12, 52, 'climb', {boosts: 20}], [87, null, null, 'gap', {aim: 4, hoops: 4}],
-    [13, 5.8, 5.8, 'line'], [12, 5.8, 13.8, 'line'], [69, null, null, 'gap', {aim: 4, hoops: 3}],
+    [60, 5, 12, 'ease'], [57, 12, 12, 'line', {wide: 10}],
+    // The huge ramp, the fall, the top of Brookings's tower, between its turrets, and the leap into the sunset.
+    [85, 12, 52, 'climb', {boosts: 20}], [85, null, null, 'gap', {aim: 3, hoops: 4, wide: 4}],
+    [10, 11.9, 11.9, 'line', {stone: true, wide: 4}], [11, 11.9, 18.9, 'line', {stone: true, wide: 4}],
+    [65, null, null, 'gap', {aim: 4, hoops: 3, wide: 4}],
   ],
   /**
    * A cut across the inside of the downhill sweeper: a narrow deck with no

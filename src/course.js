@@ -10,9 +10,10 @@
  */
 
 import * as THREE from 'three';
+import {BROOKINGS_TOWER} from './buildings.js';
 import {halfWidths, nearTrack, skywayProfile} from './race.js';
 import {Skyway} from './skyway.js';
-import {asphaltTexture} from './textures.js';
+import {asphaltTexture, limestoneTexture} from './textures.js';
 import {Surface} from './world.js';
 
 /** How high each layer of the course sits above the ground, in meters. */
@@ -35,7 +36,7 @@ const ITEM_ROWS = 5;
 /** Samples past the landing out of the pool kept clear of springs and rails. */
 const CLEAR_LANDING = 22;
 /** How far along the garage and the pool their rows of item boxes and of boost pads are. */
-const INDOOR_ROWS = {garage: {items: 0.55, pads: [0.36]}, pool: {items: 0.5, pads: [0.34, 0.84]}};
+const INDOOR_ROWS = {garage: {items: 0.55, pads: [0.36]}, pool: {items: 0.5, pads: [0.36, 0.87]}};
 /**
  * A grind rail: its length, the height a kart rides it at, how far either
  * side of it a kart still rides it, the run up at its start, gentle enough
@@ -67,6 +68,8 @@ const PUDDLE = 2.4;
 /** Samples a flight off a spring pad or side kicker needs clear ahead, in the sky and on the ground. */
 const FLIGHT = 22;
 const GROUND_FLIGHT = 15;
+/** How far down the tower's walls the brackets under its landing start, in meters. */
+const BRACKET = 5;
 /** A course in the sky's half width, unless a piece of it says otherwise. */
 const SKY_HALF = 7;
 /** Samples before the last flight's end that the ground under it is paved from. */
@@ -190,6 +193,51 @@ export class Course {
     for (const {x, y, z, i} of this.skyway.pads) {
       this.pads.push({x, y, z, tx: t.tx[i], tz: t.tz[i]});
       this.taken.push(i);
+    }
+    this.addBrackets();
+  }
+
+  /** Stone brackets under the ends of the landing on Brookings's tower, where it reaches out past the walls. */
+  addBrackets() {
+    const t = this.track;
+    const tower = BROOKINGS_TOWER;
+    const ends = [];
+    let at = 0;
+    for (const [length, , , , options] of this.skyway.profile) {
+      if (options?.stone) ends.push(at, at + length);
+      at += length;
+    }
+    if (!ends.length) return;
+    const material = new THREE.MeshLambertMaterial({map: limestoneTexture(), side: THREE.DoubleSide});
+    for (const [s, wall] of [[Math.min(...ends), tower.x + tower.hx], [Math.max(...ends), tower.x - tower.hx]]) {
+      const inward = s === Math.min(...ends) ? 0.01 : -0.01;
+      const [x, z] = [t.x[s], t.z[s]];
+      const w = this.skyway.width(s);
+      const tip = this.skyway.top(x, z, this.skyway.elevation(s + inward)) - 1;
+      const root = this.skyway.top(x, z, this.skyway.elevation(Math.min(...ends) + 0.01)) - 1;
+      const pos = [];
+      const uv = [];
+      const quad = (...corners) => {
+        for (const n of [0, 1, 2, 0, 2, 3]) {
+          pos.push(...corners[n]);
+          uv.push(corners[n][0] / 3.2 + corners[n][2] / 3.2, corners[n][1] / 3.2);
+        }
+      };
+      // Stepped like corbels: each course reaches a third of the way out from the one below.
+      const COURSES = 4;
+      for (let k = 0; k < COURSES; k++) {
+        const out = wall + (x - wall) * (k + 1) / COURSES;
+        const [y0, y1] = [root - BRACKET * (1 - k / COURSES), root + (tip - root) * (k + 1) / COURSES];
+        quad([wall, y0, z - w], [out, y0, z - w], [out, y1, z - w], [wall, y1, z - w]);
+        quad([wall, y0, z + w], [out, y0, z + w], [out, y1, z + w], [wall, y1, z + w]);
+        quad([out, y0, z - w], [out, y0, z + w], [out, y1, z + w], [out, y1, z - w]);
+        quad([wall, y0, z - w], [out, y0, z - w], [out, y0, z + w], [wall, y0, z + w]);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      this.group.add(new THREE.Mesh(g, material));
     }
   }
 

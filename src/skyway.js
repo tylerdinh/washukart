@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import {AIR_GRAVITY} from './kart.js';
 import {elevation, fitProfile, profileLength} from './race.js';
+import {limestoneTexture, pavingTexture} from './textures.js';
 
 /** How far beyond the track's edge the deck and its rails reach, in meters. */
 const DECK_EDGE = 2;
@@ -34,6 +35,8 @@ const STRIPS = 8;
 /** Deck slices per route sample, so ramps curve smoothly. */
 const SLICES = 4;
 const RAIL_HEIGHT = 0.7;
+/** A stone deck: how thick it is, its parapet's height and its battlements' height, width and spacing, in meters. */
+const STONE = {thick: 1.4, parapet: 0.5, merlon: 1, width: 1, every: 1.9};
 /** Meters across each cell of the grid that finds the samples near a point. */
 const CELL = 24;
 /**
@@ -545,7 +548,8 @@ export class Skyway {
       } else {
         lip = to;
         const rising = to > from && (how === 'line' || how === 'climb');
-        this.slab(at, at + length, rising ? kicker : deck, belly, rails, glow);
+        if (options?.stone) this.stoneSlab(at, at + length, rising);
+        else this.slab(at, at + length, rising ? kicker : deck, belly, rails, glow);
       }
       at += length;
     }
@@ -590,6 +594,62 @@ export class Skyway {
   /** @return {boolean} Whether the deck s samples in has no rails, so a kart can go over the edge. */
   open(s) {
     return Boolean(this.options(s)?.open);
+  }
+
+  /**
+   * Adds a stretch of deck built like a castle roof: flagstones between
+   * battlements, with glowing chevrons only where it's a ramp.
+   */
+  stoneSlab(s0, s1, rising) {
+    const t = this.track;
+    this.stone ||= {flags: new THREE.MeshLambertMaterial({map: pavingTexture(), side: THREE.DoubleSide}),
+      wall: new THREE.MeshLambertMaterial({map: limestoneTexture(), side: THREE.DoubleSide})};
+    const h = (s) => this.elevation(Math.min(Math.max(s, s0 + 1e-6), s1 - 1e-6)) + SURFACE.deck;
+    const ribbon = (left, right, material, tile, steps = Math.round((s1 - s0) * 2)) => {
+      const points = [];
+      const uv = [];
+      for (let k = 0; k < steps; k++) {
+        const [a, b] = [s0 + (s1 - s0) * k / steps, s0 + (s1 - s0) * (k + 1) / steps];
+        const [la, lb, rb, ra] = [left(a), left(b), right(b), right(a)];
+        points.push(la, lb, rb, la, rb, ra);
+        const [u0, u1, v] = [a * t.step / tile, b * t.step / tile, la.distanceTo(ra) / tile];
+        uv.push(u0, 0, u1, 0, u1, v, u0, 0, u1, v, u0, v);
+      }
+      const g = new THREE.BufferGeometry().setFromPoints(points);
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();
+      this.group.add(new THREE.Mesh(g, material));
+    };
+    const line = (side, up) => (s) => this.point(s, side * this.width(s), h(s) + up);
+    ribbon(line(1, 0), line(-1, 0), this.stone.flags, 3.2);
+    ribbon(line(1, -STONE.thick), line(-1, -STONE.thick), this.stone.wall, 3.2);
+    const blocks = [];
+    for (const side of [1, -1]) {
+      ribbon(line(side, -STONE.thick), line(side, STONE.parapet), this.stone.wall, 3.2);
+      for (let s = s0 + 0.5; s < s1; s += STONE.every / t.step) blocks.push([s, side]);
+    }
+    const merlons = new THREE.InstancedMesh(new THREE.BoxGeometry(STONE.width, STONE.merlon + 0.3, 0.5), this.stone.wall, blocks.length);
+    const m = new THREE.Matrix4();
+    blocks.forEach(([s, side], n) => {
+      const i = this.sample(s);
+      const p = line(side, STONE.parapet + STONE.merlon / 2 - 0.15)(s);
+      m.makeRotationY(-Math.atan2(t.tz[i], t.tx[i])).setPosition(p);
+      merlons.setMatrixAt(n, m);
+    });
+    this.group.add(merlons);
+    if (!rising) return;
+    const marks = [];
+    const uv = [];
+    const share = CHEVRONS.share * 1.2;
+    const mark = (side) => (s) => this.point(s, side * this.width(s) * share, h(s) + CHEVRONS.over);
+    const steps = Math.round((s1 - s0) * 2);
+    for (let k = 0; k < steps; k++) {
+      const [a, b] = [s0 + (s1 - s0) * k / steps, s0 + (s1 - s0) * (k + 1) / steps];
+      marks.push(mark(1)(a), mark(1)(b), mark(-1)(b), mark(1)(a), mark(-1)(b), mark(-1)(a));
+      const [v0, v1] = [a * t.step / CHEVRONS.every * 2, b * t.step / CHEVRONS.every * 2];
+      uv.push(0, v0, 0, v1, 1, v1, 0, v0, 1, v1, 1, v0);
+    }
+    this.addChevrons(marks, uv, this.chevronMaterials[1]);
   }
 
   /** Adds the deck from s0 to s1 samples in: a slab with a rail along each side. */

@@ -57,15 +57,15 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
  * doesn't carry over.
  */
 const TRACKS = [
-  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop6', length: 'route-length', bestId: 'best',
+  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop7', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
-  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky4', length: 'sky-length', bestId: 'sky-best',
+  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky5', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
 ];
 /** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
 const SKY_ROOM = 20;
 /** The stretch of the Sky Circuit, in samples, over which day turns to sunset. */
-const DUSK = {from: 560, to: 1040};
+const DUSK = {from: 520, to: 960};
 /** How far off things fade into the haze: by day, and underwater, where it's blue. */
 const FOG = {near: 90, far: 620, under: {color: '#1b86b8', near: 6, far: 75}};
 /** Colors of the haze and the light at sunset. */
