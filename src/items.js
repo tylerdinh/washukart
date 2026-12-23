@@ -21,12 +21,12 @@ import {glowTexture} from './textures.js';
 export const ITEMS = {
   boba: {name: 'Whispers Boba', does: 'Speed boost', uses: 1, odds: [0.2, 0.15]},
   bucks: {name: 'Bear Bucks', does: '3 speed boosts', uses: 3, odds: [0, 0.2]},
-  leg: {name: 'Turkey Leg', does: 'Throw it straight ahead', uses: 1, odds: [0.3, 0.1]},
-  bunny: {name: 'Bronze Bunny', does: 'Chases the kart ahead', uses: 1, odds: [0.05, 0.15]},
-  lemonade: {name: 'Lemonade Slick', does: 'Drop it behind you', uses: 1, odds: [0.3, 0.05]},
+  leg: {name: 'Turkey Leg', does: 'Throw it ahead', uses: 1, odds: [0.3, 0.1]},
+  bunny: {name: 'Bronze Bunny', does: 'Hits the kart ahead', uses: 1, odds: [0.05, 0.15]},
+  lemonade: {name: 'Lemonade Slick', does: 'Drop it behind', uses: 1, odds: [0.3, 0.05]},
   couch: {name: 'WILD Couch', does: 'Blocks one hit', uses: 1, odds: [0.15, 0.05]},
-  roar: {name: "Forest's Roar", does: 'Spins out everyone ahead', uses: 1, odds: [0, 0.1]},
-  torch: {name: 'Olympic Torch', does: 'Long, unstoppable boost', uses: 1, odds: [0, 0.2]},
+  roar: {name: "Forest's Roar", does: 'Spins all ahead', uses: 1, odds: [0, 0.1]},
+  torch: {name: 'Olympic Torch', does: 'Long boost', uses: 1, odds: [0, 0.2]},
 };
 
 /** Where the boxes in a row sit across the track, as fractions of its half width. */

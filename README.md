@@ -21,25 +21,34 @@ An unofficial student project. Not affiliated with or endorsed by Washington Uni
 
 ## Controls
 
-| | Keyboard | Touch |
-|---|---|---|
-| Drive | Arrow keys or WASD | Accelerates on its own; ◀ ▶ to steer |
-| Drift | Press Enter (or Space) to hop, steer as you land, hold to charge sparks (gold, orange, pink), release to boost. A tight line charges faster | Drift |
-| Tricks | Off a jump: hold left or right to spin, down to flip, down with a side to roll; Enter with a direction for a grab, held until you let go | Same, with Drift as the trick button |
-| Hype mode | F once the hype meter is full | Hype |
-| Rocket start | Hit the gas just as the third red light comes on | Same |
-| Brake / reverse | Down or S | Brake |
-| Item | Shift or E | Item |
-| Back on course | R | |
-| Pause | Esc | ❚❚ |
+| | Keyboard | Touch | Gamepad |
+|---|---|---|---|
+| Drive | Arrow keys or WASD | Accelerates on its own; slide a thumb across the pad to steer | Right trigger or A, left stick |
+| Drift | Press Enter (or Space) to hop, steer as you land, hold to charge sparks (gold, orange, pink), release to boost. A tight line charges faster | Hold Drift and steer | Either bumper |
+| Tricks | Off a jump: hold left or right to spin, down to flip, down with a side to roll; Enter with a direction for a grab, held until you let go | Same, sliding the thumb for directions, with Drift as the trick button | Same, with the stick and a bumper |
+| Hype mode | F once the hype meter is full | Hype | Y |
+| Rocket start | Hit the gas just as the third red light comes on | Tap Drift just as it does | As on a keyboard |
+| Brake / reverse | Down or S | Brake | Left trigger or X |
+| Item | E or Shift | Item | B |
+| Back on course | R | | Back |
+| Sound | M | In Options | |
+| Pause | Esc | ❚❚ | Start |
+
+## Help for new players
+
+- **Hints** come up at the moment they're needed (driving, drifting, landing, items, hype) and stop once the player has done the thing a few times.
+- **Rivals** are Easy for someone new. They step up to Normal once beaten, and ease off a player who finishes well down the field twice running. Setting their level in Options stops that.
+- **Driving assist** (Options) nudges a kart back toward the road near its edges and lets go of a trick in time to land it. It starts on for new players and on touch screens.
+- **Rescue**: a player stuck, far off course or facing backward for a few seconds is put back on course.
+- On a device that can't keep up, the picture is drawn smaller.
 
 ## Run it
 
-It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Saira (wide and black, for every number, title and callout), Cormorant Garamond (the trick grades), Silkscreen and DSEG7 (the LED timer digits), bundled in `src/fonts/` under the SIL Open Font License, and Mayro Kart Retro by Numerosity for the title logo, free for any use. Every texture is painted on a canvas at load, so there are no image files.
+It's a static site with no build step. three.js (r187, MIT licensed) is bundled in `src/vendor/` and mapped to `three` through an import map. Type is Saira (wide and black, for every number, title and callout), Cormorant Garamond (the trick grades), Silkscreen and DSEG7 (the LED timer digits), bundled in `src/fonts/` under the SIL Open Font License, and Mayro Kart Retro by Numerosity for the title logo, free for any use. Every texture is painted on a canvas at load; the only image files are the icon and link preview in `src/app/`, taken from the game itself.
 
 ```sh
 npm start   # serves on http://localhost:8000
-npm test    # race progress, standings and trick landing tests
+npm test    # race progress, standings, trick landing and driving assist tests
 ```
 
 ## The campus data
@@ -58,6 +67,10 @@ The map area and its projection to meters are in `scripts/geo.js`.
 
 ## Visitor stats
 
-The page loads [GoatCounter](https://www.goatcounter.com) for cookieless, anonymous visitor counts, using the site code `washukart` (in `index.html`). Visits from localhost aren't counted. `track()` in `src/analytics.js` records anonymous events (`start/free`, `start/race`, `race-finish/<place>`); none carries an identifier.
+The page loads [GoatCounter](https://www.goatcounter.com) for cookieless, anonymous visitor counts, using the site code `washukart` (in `index.html`). Visits from localhost aren't counted. `track()` in `src/analytics.js` records anonymous events (`start/free`, `start/loop`, `start/sky`, `race-finish/<place>`); none carries an identifier.
 
 `scripts/goatcounter.js` reads the stats through the API (needs a `GOATCOUNTER_TOKEN` with read access to stats).
+
+## License
+
+The code is under the [MIT license](LICENSE). The music, sound effects, fonts and map data aren't covered by it and have terms of their own: see [ASSETS.md](ASSETS.md).

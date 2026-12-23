@@ -2097,8 +2097,18 @@ body:not(.touch) .pause-button {
   white-space: normal;
 }
 
+/* Over the kart rather than on it. */
 .touch .tricks {
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + min(92px, 23vw) + min(64px, 16vw) + 84px);
+  top: 30%;
+  bottom: auto;
+}
+
+.touch .tricks .names {
+  max-width: min(74vw, 440px);
+}
+
+.touch .flyin {
+  top: 20%;
 }
 
 .touch .tricks .points {
@@ -2106,7 +2116,7 @@ body:not(.touch) .pause-button {
 }
 
 .touch .ticker {
-  top: 42%;
+  top: 44%;
   font-size: 1.1rem;
   -webkit-text-stroke-width: 3px;
 }
@@ -2145,17 +2155,21 @@ body:not(.touch) .pause-button {
     height: 150px;
   }
 
+  /* Top and center, between the readings: the kart fills the space between the thumbs. */
   .touch .hint {
-    bottom: max(12px, env(safe-area-inset-bottom));
-    max-width: calc(100vw - 460px);
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
+    max-width: calc(100vw - 340px);
+    padding: 5px 16px 6px;
+    line-height: 1.2;
   }
 
   .touch .tricks {
-    bottom: 78px;
+    top: 42%;
   }
 
   .touch .lights {
-    top: 70px;
+    top: 84px;
   }
 
   .lights span {
@@ -2165,6 +2179,16 @@ body:not(.touch) .pause-button {
 
   .touch .flyin {
     top: 22%;
+    font-size: 3.4rem;
+  }
+
+  .touch .flyin[data-grade='0'] {
+    top: 40%;
+  }
+
+  /* The minimap's corner is taken, so news comes in under the readings. */
+  .touch .ticker {
+    top: 56%;
   }
 }
 

@@ -1,6 +1,7 @@
 /**
  * @fileoverview Help for drivers still finding their feet: a nudge back
- * toward the middle at the track's edge, and spotting when a racer is stuck,
+ * toward the middle at the track's edge, letting go of a trick in time to
+ * land it, and spotting when a racer is stuck,
  * lost or turned around and needs putting back on course. Free of three.js,
  * so it runs under Node for tests.
  */
@@ -39,6 +40,26 @@ export function edgeNudge(track, index, kart, steer = 0) {
   const missing = Math.min(1, Math.abs(turn) / 0.5);
   const nudge = Math.max(-1, Math.min(1, -turn * 3)) * NUDGE * Math.max(near, missing);
   return Math.abs(steer) > YIELD.steer && steer * nudge < 0 ? nudge * YIELD.to : nudge;
+}
+
+/** Seconds between looks ahead along a jump. */
+const GLANCE = 0.05;
+
+/**
+ * Whether a kart in the air comes down soon, looking ahead along its flight
+ * so the far side of a gap is seen coming.
+ * @param {{x: number, y: number, z: number, vx: number, vy: number, vz: number}} kart
+ * @param {number} gravity
+ * @param {number} seconds
+ * @param {function(number, number): number} heightAt The ground's height at a point.
+ * @return {boolean}
+ */
+export function landsWithin(kart, gravity, seconds, heightAt) {
+  for (let t = GLANCE; t <= seconds + 1e-6; t += GLANCE) {
+    const y = kart.y + kart.vy * t - gravity * t * t / 2;
+    if (y <= heightAt(kart.x + kart.vx * t, kart.z + kart.vz * t)) return true;
+  }
+  return false;
 }
 
 /** Seconds of each kind of trouble before a racer is put back on course. */

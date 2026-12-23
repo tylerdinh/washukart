@@ -6,12 +6,12 @@
 import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
-import {Rescue, edgeNudge} from './assist.js';
+import {Rescue, edgeNudge, landsWithin} from './assist.js';
 import {play, setEffects, setEngine, setScreech, sleepAudio, startAudio} from './audio.js';
 import {Course} from './course.js';
-import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, readControls, releaseAll} from './input.js';
+import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
 import {ITEMS, Items} from './items.js';
-import {CHARACTERS, HYPE_TIME, Kart} from './kart.js';
+import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
 import {duckMusic, musicPlaying, playMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
@@ -117,13 +117,15 @@ let Racer;
 const HINTS_KEY = 'washukart.hints';
 /** Where the player's settings are remembered. */
 const SETTINGS_KEY = 'washukart.settings';
+/** Whether they've played before the game had settings, and know their way round. */
+const RETURNING = Boolean(recall(HINTS_KEY)) || TRACKS.some((t) => recall(t.best));
 /** What the player has chosen on the Options page: rivals is a key of RIVALS. */
 const settings = {
   // Someone new starts against easy rivals, who step up once beaten; see matchRivals.
-  rivals: recall(HINTS_KEY) || TRACKS.some((t) => recall(t.best)) ? 'normal' : 'easy',
+  rivals: RETURNING ? 'normal' : 'easy',
   /** Whether the player chose the rivals' level, which then stays put. */
   chosen: false,
-  assist: true,
+  assist: !RETURNING || prefersTouch(),
   sound: 'all',
   ...parseSaved(SETTINGS_KEY),
 };
@@ -231,15 +233,15 @@ const state = {
  */
 const HINTS = {
   drive: {learned: 2, keys: '<kbd class="arrow">↑</kbd> to drive, <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to steer',
-    touch: 'Left thumb slides to steer. Gas is automatic'},
+    touch: 'Slide left thumb to steer. Gas is automatic'},
   rocket: {learned: 1, keys: 'Rocket start: hit <kbd class="arrow">↑</kbd> as the last red light comes on',
-    touch: 'Rocket start: tap <b>Drift</b> as the last red light comes on'},
+    touch: 'Tap <b>Drift</b> on the last red light for a rocket start'},
   drift: {learned: 3, keys: 'Into a corner, hold <kbd>Enter</kbd> and steer to drift. Let go to boost',
-    touch: 'Into a corner, hold <b>Drift</b> and steer. Let go to boost'},
+    touch: 'Corner: hold <b>Drift</b> and steer. Let go to boost'},
   item: {learned: 2, keys: 'Press <kbd>E</kbd> to use your item', touch: 'Tap <b>Item</b> to use it'},
   air: {learned: 3, keys: '<kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to spin, <kbd>Enter</kbd> to grab. Let go to land',
-    touch: 'Slide to spin, <b>Drift</b> to grab. Let go to land'},
-  bail: {learned: Infinity, keys: 'Bailed! Let go of every key before you land', touch: 'Bailed! Let go of everything before you land'},
+    touch: 'Slide: spin. <b>Drift</b>: grab. Let go to land'},
+  bail: {learned: Infinity, keys: 'Bailed! Let go of every key before you land', touch: 'Bailed! Let go before you land'},
   charged: {learned: 2, keys: 'Hype is full! Press <kbd>F</kbd>', touch: 'Hype is full! Tap <b>Hype</b>'},
   hype: {learned: 2, keys: 'Hype mode! In the air tap <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> ' +
     '<kbd>Enter</kbd> for a Bearsplosion',
@@ -452,6 +454,9 @@ function showOptions() {
   $('set-rivals').querySelector('small').textContent = RIVALS[settings.rivals].name;
   $('set-assist').querySelector('small').textContent = settings.assist ? 'On' : 'Off';
   $('set-sound').querySelector('small').textContent = SOUNDS[settings.sound].name;
+  // iPhones don't let a page fill the screen; there, adding it to the home screen does.
+  $('set-full').hidden = !document.fullscreenEnabled;
+  $('set-full').querySelector('small').textContent = document.fullscreenElement ? 'On' : 'Off';
 }
 
 /** @return {string} The key after one in an object, going round. */
@@ -817,6 +822,8 @@ function step(controls) {
       input = thought.controls;
       if (thought.respawn) respawn(r);
       if (thought.useItem && r.finishTime == null) useItem(r);
+    } else if (settings.assist && r.kart.launched) {
+      input = helpLand(r.kart, controls);
     } else if (settings.assist && racing && r.kart.grounded && !r.kart.drifting) {
       const nudge = edgeNudge(state.route, r.progress.index, r.kart, controls.steer);
       input = {...controls, steer: Math.max(-1, Math.min(1, controls.steer + nudge))};
@@ -878,6 +885,21 @@ function step(controls) {
       ticker(scooter ? 'You hit an e-scooter!' : 'You hit an e-biker!', true);
     }
   });
+}
+
+/** Seconds before touchdown that the assist lets go of the controls: enough for the rider to get back in the seat. */
+const LET_GO_BEFORE = 0.45;
+
+/**
+ * Lets go of a trick for the player in time to land it. Once let go, it
+ * stays so until they press again, so the kart comes down square.
+ * @param {!Kart} kart
+ * @param {!Object} controls
+ * @return {!Object} The controls to use.
+ */
+function helpLand(kart, controls) {
+  if (kart.vy > 0 || !landsWithin(kart, AIR_GRAVITY, LET_GO_BEFORE, state.world.heightAt)) return controls;
+  return {...controls, steer: 0, drift: false, throttle: Math.max(0, controls.throttle), dirs: []};
 }
 
 /** Hype a boosting kart takes from a rival it bumps, and how often one rival can be robbed. */
@@ -1083,7 +1105,7 @@ function navigateMenu() {
     if (back) document.body.classList.remove('sheet');
     return;
   }
-  const buttons = [...open.querySelectorAll('.menu-list button')];
+  const buttons = [...open.querySelectorAll('.menu-list button:not([hidden])')];
   let i = buttons.findIndex((b) => b.classList.contains('selected'));
   if (i < 0) select(buttons[(i = 0)]);
   const move = (consume('down') ? 1 : 0) - (consume('up') ? 1 : 0);
@@ -1300,6 +1322,16 @@ function placeCamera(blend, dt = 0) {
   const fov = base + ((k.boosting ? 8 : 0) + Math.min(k.speed, 36) * 0.12) * (1 - air * 0.6);
   camera.fov += (fov - camera.fov) * Math.min(1, blend * 2);
   camera.updateProjectionMatrix();
+}
+
+/** How close a rival comes to the camera, in meters, before it's hidden rather than block the view. */
+const IN_THE_WAY = 4.2;
+
+/** Hides any rival right in front of the camera, where it would cover the player's own kart. */
+function clearView() {
+  for (const {kart, isPlayer} of state.racers) {
+    if (!isPlayer) kart.mesh.visible = camera.position.distanceTo(kart.mesh.position) > IN_THE_WAY;
+  }
 }
 
 /**
@@ -1729,6 +1761,7 @@ function frame(now) {
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
     if (state.mode !== 'paused') {
       placeCamera(1 - Math.exp(-dt * 8), dt);
+      if (state.mode !== 'free') clearView();
       particles.update(dt);
     }
     updateHud(dt);
@@ -1782,6 +1815,11 @@ $('set-sound').addEventListener('click', () => {
   setSound(nextKey(SOUNDS, settings.sound));
   saveSettings();
 });
+$('set-full').addEventListener('click', () => {
+  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  change.catch(() => {});
+});
+document.addEventListener('fullscreenchange', showOptions);
 $('share').addEventListener('click', shareResult);
 // Browsers only allow sound after a tap or key press, and Safari ignores
 // some kinds, so every gesture tries to unlock it until it is running.
