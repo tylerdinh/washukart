@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import {BROOKINGS_TOWER} from './buildings.js';
-import {halfWidths, nearTrack, skywayProfile} from './race.js';
+import {halfWidths, leapOf, nearTrack, skywayProfile} from './race.js';
 import {Skyway} from './skyway.js';
 import {asphaltTexture, limestoneTexture} from './textures.js';
 import {Surface} from './world.js';
@@ -29,6 +29,8 @@ const DIRT_HALF = 2.4;
 const PAD = {halfLength: 1.6, halfWidth: 1.2, boost: 1.1};
 /** A ramp's length, lip height, half width and the bevel down its sides. */
 const RAMP = {length: 5, height: 1.2, halfWidth: 1.7, bevel: 0.8};
+/** The one the Mudd Field shortcut leaps off, how fast karts leave it upward, in m/s, and the hoops over the track. */
+const LEAP = {length: 13, height: 3.4, halfWidth: 2.8, bevel: 1, climb: 13, hoops: 2};
 /** Samples of route before a ramp where its boost pad sits. */
 const PAD_BEFORE_RAMP = 7;
 /** Item box rows per lap, besides the ones in the garage and the pool. */
@@ -122,6 +124,7 @@ export class Course {
       this.addIndoorPads();
       this.addBarricades();
       this.addCutRamp();
+      this.addLeap();
       this.hairpin = this.tightest();
       this.addCart();
       this.addPuddles();
@@ -364,7 +367,10 @@ export class Course {
   /** Lays a dirt track along each shortcut, as slow as grass, so it pays off only with a boost. */
   layShortcuts() {
     const dirt = [];
-    for (const cut of this.track.shortcuts) {
+    const [long, ...rest] = this.track.shortcuts;
+    // The long one's dirt ends at the ramp it leaps off.
+    const {ax: bx, az: bz} = leapOf(this.track);
+    for (const cut of [{...long, bx, bz}, ...rest]) {
       const len = Math.hypot(cut.bx - cut.ax, cut.bz - cut.az);
       const [ux, uz] = [(cut.bx - cut.ax) / len, (cut.bz - cut.az) / len];
       const [nx, nz] = [uz * DIRT_HALF, -ux * DIRT_HALF];
@@ -650,11 +656,16 @@ export class Course {
   /**
    * Adds a jump ramp rising along route sample i's direction from (x, z),
    * both the model and the rise karts drive up.
+   * @param {number} x
+   * @param {number} z
+   * @param {number} i
+   * @param {?Array<number>=} along Another direction for it, as a unit vector.
+   * @param {{length: number, height: number, halfWidth: number, bevel: number}=} shape
    */
-  addRamp(x, z, i, along = null) {
+  addRamp(x, z, i, along = null, shape = RAMP) {
     const t = this.track;
     const [tx, tz] = along || [t.tx[i], t.tz[i]];
-    const {length: L, height: H, halfWidth: w, bevel: b} = RAMP;
+    const {length: L, height: H, halfWidth: w, bevel: b} = shape;
     const rise = (s, l) => {
       if (s < 0 || s > L) return 0;
       const side = Math.abs(l);
@@ -776,6 +787,18 @@ export class Course {
     const [dx, dz] = [(long.bx - long.ax) / len, (long.bz - long.az) / len];
     const at = len * 0.45;
     this.addRamp(long.ax + dx * at, long.az + dz * at, long.from, [dx, dz]);
+  }
+
+  /**
+   * The big ramp that ends the Mudd Field shortcut, and the steered flight
+   * off it, over the track and down onto it further along.
+   */
+  addLeap() {
+    const {ax, az, bx, bz, dx, dz, to} = leapOf(this.track);
+    this.addRamp(ax - dx * LEAP.length, az - dz * LEAP.length, to, [dx, dz], LEAP);
+    const start = new THREE.Vector3(ax, this.world.groundAt(ax, az) + LEAP.height, az);
+    // From and to one sample: the lip is off the route, so a reset under the flight stays where it was.
+    this.skyway.addFlight(to, to, start, this.skyway.landing(bx, bz), LEAP.climb, LEAP.hoops);
   }
 
   /**

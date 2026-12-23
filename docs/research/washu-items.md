@@ -100,29 +100,27 @@ Students do talk about toasted ravioli and Ted Drewes frozen custard "concretes"
 
 ---
 
-## 3. Proposed items
+## 3. The items
 
-The roles follow the classic kart-racer set. The first three rows are renames of the current items.
+Each one should make sense at a glance: what it does follows from what it is, and any student knows it.
 
-| # | Role (replaces) | In-game name | WashU basis | What it does | Why it fits | Low-poly model |
-|---|---|---|---|---|---|---|
-| 1 | Single boost (**espresso**) | **Whispers Boba** | Whispers Café in Olin Library serves boba and coffee [8] | Instant speed boost | Study-session fuel from the library café students live in. | Short 8-sided cylinder cup in translucent cream; dark-brown tea band; 5-6 black spheres at the bottom; red straw through a flat lid. |
-| 2 | Triple boost | **Bear Bucks** | Bear Bucks campus account [11, 12] | Three charges; each use spends one coin for a boost | You "spend" your Bear Bucks to go faster, and it's the money every student uses. | Three flat gold coins (12-sided discs) orbiting the kart, each stamped with a dark-red paw print made of a quad and four small circles. |
-| 3 | Thrown straight ahead (**tray**) | **Turkey Leg** | Thurtene's turkey-leg-eating contest [3] | Thrown forward, bounces off walls, spins out whoever it hits | The best-known carnival food from the oldest student-run carnival in the US. | Brown flattened cone (the meat) on an off-white cylinder bone with two small knob spheres at the end; darker brown flat-shaded crust. |
-| 4 | Homing | **Bronze Bunny** | "The Bunny", *Thinker on a Rock* by Olin Library [21, 24] | Hops along the track and homes in on the racer one place ahead | The campus statue finally gets up off its rock. | Bronze-green rabbit: egg body, sphere head, two long thin box ears, tucked legs; metallic dark-bronze with a verdigris tint; hops in arcs. |
-| 5 | Dropped behind (**soda spill**) | **Lemonade Slick** | Thurtene's frozen lemonade [3] | Dropped behind; whoever drives over it spins out | A sticky Thurtene puddle in the same role as the soda spill. | Flat irregular yellow disc (8-10 verts) with a lighter rim, a tipped-over white paper cup and a few pale-yellow cubes of ice. |
-| 6 | Defensive shield | **WILD Couch** | SPB's inflatable couches at WILD [4] | Held behind the kart; blocks one hit or item, then pops | Students lounge on these at WILD, so the kart gets a cushion too. | Puffy red couch: three rounded boxes (seat, back, arms) with bevelled edges, a glossy highlight and a small white valve nub. It pops in a puff of white quads. |
-| 7 | Hits everyone ahead (rare) | **Forest's Roar** | The mascot Forest, and the "Fore-Est!" chant [1] | Rare. Every racer ahead of you spins out and slows briefly | The mascot was just named in 2026, so a big crowd-chant moment fits. | Item-box icon: a bear head (sphere plus snout) with four white fang triangles. In use, a red-and-green expanding ring shockwave with "FORE-EST!" pixel text. |
-| 8 | Catch-up (back of the pack) | **Olympic Torch** | Francis Olympic Field, 1904 Olympics; 2004 torch relay through campus [13, 14] | Only for racers near the back: a few seconds of autopilot at high speed that knocks aside anyone it touches | WashU hosted the first Olympics in the Western Hemisphere, and the torch has been carried right through campus. | Gold tapered cylinder handle with a bowl top; stacked orange and yellow cone flames, flat-shaded, flickering by scale; a trail of orange quads. |
+| Item | WashU basis | What it does | Why it fits |
+|---|---|---|---|
+| **Whispers Boba** | Whispers Café in Olin Library serves boba [8] | A boost, or three | Study fuel. Three cups circle the kart when there are three. |
+| **Half & Half** | The Bear's Den order of chicken tenders and fries, "a staple of any WashU student's diet" [29, 30] | Thrown ahead | A food fight. |
+| **The Bunny** | *Thinker on a Rock* by Olin Library [21, 24] | Hops after the racer one place ahead | The statue gets off its rock. |
+| **Underpass Paint** | Student groups paint the South 40 Underpass to advertise [23, 29] | Dropped behind | Wet paint is slippery. |
+| **WILD Couch** | The inflatable couches at WILD [4] | Towed behind, takes one hit | It's a cushion. |
+| **Bear Roar** | The Bears [2] | Spins out everyone ahead | The driver is a bear. |
+| **Campus Circulator** | The free shuttle that loops the Danforth Campus [31] | A long boost nothing can stop, for the back of the pack | You become the bus, and karts get knocked aside. |
 
-Optional 9th item, if a "blind the leaders" item is wanted:
+Dropped because the link between the thing and what it did wasn't clear: Bear Bucks as boosts, the Turkey Leg, the Lemonade Slick and the Olympic Torch. Forest's Roar became the Bear Roar, since the name is new and reads as the woods.
 
-| 9 | Screen splat on racers ahead | **Paint Bomb** | Student groups painting ads in the Underpass [23] | Splats paint over the view of racers ahead for a few seconds | Every club paints the Underpass to advertise. | Small paint can (cylinder) with a red-and-green drip band; on screen, flat colour blobs. |
+29. WashU Source, "50 things every first-year WashU student must do" (2018). https://source.washu.edu/2018/08/50-things-every-first-year-washu-student-must-do/
+30. Student Life, "Half overpriced and half under-portioned" (2024). https://www.studlife.com/news/2024/09/18/half-overpriced-and-half-under-portioned-washus-dining-by-the-numbers
+31. WashU Parking & Transportation, campus shuttle system. https://parking.wustl.edu/campus-shuttle-system/
 
 ### Notes
 
-- **Distribution.** Use the usual rubber-banding. Leaders mostly get Whispers Boba, Lemonade Slick and Turkey Leg. The middle of the pack gets Bear Bucks, Bronze Bunny and WILD Couch. The back gets Olympic Torch and, rarely, Forest's Roar.
-- **Names and trademarks.** None of the names is a commercial brand. Whispers is a café on campus, not a chain, so if that's a concern, "Library Boba" works in the same slot. I didn't use the local vendors (Corner 17, Coma Coffee) by name. "Bear Bucks" and "Forest" are the university's own names and are used in a fun, positive way, but they are still WashU marks, so the game shouldn't be presented as official.
-- **Tone.** Nothing here mocks staff, dining workers, residents or groups. I left out "Beary McBearface" and dining-hall complaints. The Underpass has a history of hate vandalism of its murals [23], so the optional Paint Bomb should stay about club-ad paint and never look like graffiti or tagging. Leaving it out is also fine.
-- **Swaps.** If the Turkey Leg feels too close to the Thurtene contest, use **Tanghulu** instead (a skewer of red sugar-glazed spheres, also from Thurtene [3]). The tray could also come back as **BD Tray** from the Bear's Den [5]. A student-only alternative for the boost is **Half & Half** (BD tenders and fries [27]), but it is less widely recognisable.
-- **Colour.** Most models use WashU red (#A51417-ish) and green as accents, so they read as one set in the PS2-era palette.
+- **Names.** None is a commercial brand. "WashU" names are the university's own, so the game shouldn't be presented as official.
+- **Tone.** Nothing here mocks staff, dining workers, residents or groups. The Underpass has a history of hate vandalism of its murals [23], so the paint is a spilled can in club-ad colors, never graffiti.

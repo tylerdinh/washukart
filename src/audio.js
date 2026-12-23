@@ -275,6 +275,8 @@ export function play(name, rate = 1) {
   } else if (name === 'splash') {
     noise(0.9, 1800, 260, 0.6);
     tone(160, 0, 0.35, 'sine', 0.2, 55);
+  } else if (name === 'horn') {
+    [0, 0.22].forEach((t0, i) => [349, 440].forEach((f) => tone(f, t0, i ? 0.45 : 0.14, 'sawtooth', 0.1)));
   } else if (name === 'hype' || name === 'roar') {
     tone(95, 0, 0.9, 'sawtooth', 0.2, 60);
     tone(142, 0.02, 0.8, 'sawtooth', 0.12, 80);

@@ -98,6 +98,23 @@ export function shortcutsOf(track, pairs) {
   return pairs.map(([from, to]) => ({from, to, ax: track.x[from], az: track.z[from], bx: track.x[to], bz: track.z[to]}));
 }
 
+/** Meters short of where the Mudd Field shortcut meets the track that its last ramp ends. */
+const LEAP_SHORT = 28;
+
+/**
+ * The leap off the end of the campus route's first shortcut: over the track
+ * where the two meet, to come down on it further along.
+ * @param {!Track} track With its shortcuts and marks.
+ * @return {{ax: number, az: number, bx: number, bz: number, dx: number, dz: number, to: number}} The ramp's
+ *     lip, the landing, the way the shortcut runs, and the route sample at the landing.
+ */
+export function leapOf({shortcuts: [cut], at, x, z}) {
+  const len = Math.hypot(cut.bx - cut.ax, cut.bz - cut.az);
+  const [dx, dz] = [(cut.bx - cut.ax) / len, (cut.bz - cut.az) / len];
+  const to = at.leapDown;
+  return {ax: cut.bx - dx * LEAP_SHORT, az: cut.bz - dz * LEAP_SHORT, bx: x[to], bz: z[to], dx, dz, to};
+}
+
 /** Most and least half-width of the track, in meters, and inside passages. */
 const MAX_HALF = 5;
 const MIN_HALF = 2.6;
@@ -347,6 +364,7 @@ export let Progress;
 export function advanceProgress(track, progress, x, z, reach = 30) {
   const BEHIND = 10;
   const AHEAD = 30;
+  let offCut = Infinity;
   for (const cut of track.shortcuts || []) {
     const span = (cut.to - cut.from + track.count) % track.count;
     const rel = (progress.index - cut.from + track.count) % track.count;
@@ -358,7 +376,10 @@ export function advanceProgress(track, progress, x, z, reach = 30) {
     const off = Math.abs((x - cut.ax) * dz - (z - cut.az) * dx) / Math.hypot(dx, dz);
     if (t < 0 || t > 1 || off > SHORTCUT_REACH) continue;
     const ahead = Math.round(t * span) - along;
-    if (ahead <= 0) continue;
+    if (ahead <= 0) {
+      offCut = off;
+      continue;
+    }
     const next = progress.index + ahead;
     if (next >= track.count) progress.lap++;
     progress.index = next % track.count;
@@ -373,6 +394,8 @@ export function advanceProgress(track, progress, x, z, reach = 30) {
     if (d < bestD) [best, bestD] = [k, d];
   }
   const distance = Math.sqrt(bestD);
+  // Still on the shortcut, no further along it than last time: the road beside it is no guide.
+  if (offCut < distance) return offCut;
   if (distance > reach) return distance;
   const next = progress.index + best;
   if (next >= track.count) progress.lap++;

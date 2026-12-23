@@ -15,8 +15,8 @@ import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
 import {duckMusic, musicPlaying, playMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
-import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, nearTrack, ordinal, profileLength,
-  raceLength, shortcutsOf, standings} from './race.js';
+import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, leapOf, nearTrack, ordinal,
+  profileLength, raceLength, shortcutsOf, standings} from './race.js';
 import {load as recall, save} from './storage.js';
 import {Terrain} from './terrain.js';
 import {GRABS, GRADES} from './tricks.js';
@@ -370,7 +370,9 @@ async function load() {
   const pick = (a) => Float32Array.from(open, (i) => a[i]);
   const onTrack = [nearTrack({count: open.length, x: pick(x), z: pick(z)}, pick(half), 2.4),
     nearTrack(ground, new Float32Array(ground.count).fill(SKY_CIRCUIT.field.half), 2.4)];
-  const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z));
+  const leap = leapOf(state.route);
+  const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z)) ||
+      nearLine(leap, x, z);
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear, state.route);
   state.world = world;
   scene.add(world.group);
@@ -1270,7 +1272,7 @@ function useItem(r) {
   const item = state.items.use(r, standings(state.racers, state.route), itemEvent);
   if (!item) return;
   // Boosts sound through the kart's own boost event.
-  if (['leg', 'bunny', 'lemonade'].includes(item)) {
+  if (['tenders', 'bunny', 'paint'].includes(item)) {
     r.kart.gesture('release', 0.35);
     if (r.isPlayer) play('throw');
   } else if (item === 'roar') {
@@ -1279,8 +1281,9 @@ function useItem(r) {
       play('roar');
       state.shake = Math.max(state.shake, 0.6);
     }
-  } else if (item === 'torch') {
+  } else if (item === 'shuttle') {
     r.kart.gesture('pump', 3);
+    if (r.isPlayer) play('horn');
   } else if (item === 'couch' && r.isPlayer) {
     play('pickup');
   }

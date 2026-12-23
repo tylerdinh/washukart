@@ -134,7 +134,7 @@ export class Driver {
     const {item, kart} = this.racer;
     if (!item) return false;
     this.itemTimer -= dt;
-    if (['boba', 'bucks', 'torch'].includes(item)) return Math.abs(diff) < 0.15 && this.itemTimer < 0;
+    if (['boba', 'bobas', 'shuttle'].includes(item)) return Math.abs(diff) < 0.15 && this.itemTimer < 0;
     if (item === 'couch' || item === 'roar') return this.itemTimer < 0;
     const fx = Math.cos(kart.heading);
     const fz = Math.sin(kart.heading);
@@ -144,9 +144,9 @@ export class Driver {
       const dz = other.kart.z - kart.z;
       const d = Math.hypot(dx, dz);
       const along = (dx * fx + dz * fz) / (d || 1);
-      if (item === 'leg' && d < 35 && along > 0.95) return true;
+      if (item === 'tenders' && d < 35 && along > 0.95) return true;
       if (item === 'bunny' && d < 60 && along > 0.5) return true;
-      if (item === 'lemonade' && d < 14 && along < -0.6) return true;
+      if (item === 'paint' && d < 14 && along < -0.6) return true;
     }
     return this.itemTimer < -8;
   }

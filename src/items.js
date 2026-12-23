@@ -1,11 +1,12 @@
 /**
  * @fileoverview Items, themed on WashU: rows of item boxes across the track
- * hand out one at a time. Whispers Boba is a boost and Bear Bucks three. A
- * Turkey Leg flies straight ahead and a Bronze Bunny hops after the racer
- * one place up, spinning out whoever they hit; a Lemonade Slick left behind
- * does the same to whoever drives through it. A WILD Couch towed behind
- * takes one hit, Forest's Roar spins out everyone ahead, and an Olympic
- * Torch carries a racer at the back a long way, untouchable.
+ * hand out one at a time. Whispers Boba is a boost, or three of them. A Half
+ * & Half from the Bear's Den flies straight ahead and the Bunny hops after
+ * the racer one place up, spinning out whoever they hit; Underpass Paint
+ * left behind does the same to whoever drives through it. A WILD Couch towed
+ * behind takes one hit, a Bear Roar spins out everyone ahead, and the Campus
+ * Circulator, the shuttle bus, carries a racer at the back a long way,
+ * untouchable, knocking karts out of its way.
  */
 
 import * as THREE from 'three';
@@ -20,36 +21,37 @@ import {glowTexture} from './textures.js';
  */
 export const ITEMS = {
   boba: {name: 'Whispers Boba', does: 'Speed boost', uses: 1, odds: [0.2, 0.15]},
-  bucks: {name: 'Bear Bucks', does: '3 speed boosts', uses: 3, odds: [0, 0.2]},
-  leg: {name: 'Turkey Leg', does: 'Throw it ahead', uses: 1, odds: [0.3, 0.1]},
-  bunny: {name: 'Bronze Bunny', does: 'Hits the kart ahead', uses: 1, odds: [0.05, 0.15]},
-  lemonade: {name: 'Lemonade Slick', does: 'Drop it behind', uses: 1, odds: [0.3, 0.05]},
+  bobas: {name: 'Whispers Boba', does: '3 speed boosts', uses: 3, odds: [0, 0.2]},
+  tenders: {name: 'Half & Half', does: 'Throw it ahead', uses: 1, odds: [0.3, 0.1]},
+  bunny: {name: 'The Bunny', does: 'Chases the kart ahead', uses: 1, odds: [0.05, 0.15]},
+  paint: {name: 'Underpass Paint', does: 'Drop it behind', uses: 1, odds: [0.3, 0.05]},
   couch: {name: 'WILD Couch', does: 'Blocks one hit', uses: 1, odds: [0.15, 0.05]},
-  roar: {name: "Forest's Roar", does: 'Spins all ahead', uses: 1, odds: [0, 0.1]},
-  torch: {name: 'Olympic Torch', does: 'Long boost', uses: 1, odds: [0, 0.2]},
+  roar: {name: 'Bear Roar', does: 'Spins all ahead', uses: 1, odds: [0, 0.1]},
+  shuttle: {name: 'Campus Circulator', does: 'Knocks karts aside', uses: 1, odds: [0, 0.2]},
 };
 
 /** Where the boxes in a row sit across the track, as fractions of its half width. */
 const ROW_OFFSETS = [-0.66, -0.22, 0.22, 0.66];
 const TOKEN_RESPAWN = 3;
-/** Seconds of boost from a boba, and from each of three Bear Bucks. */
+/** Seconds of boost from a single boba, and from each of three. */
 const BOBA_BOOST = 1.6;
-const BUCK_BOOST = 1.1;
-const LEG_SPEED = 46;
-const LEG_LIFE = 3.5;
-/** The Bronze Bunny: how fast it hops, how sharply it turns after its target, in radians a second, and for how long. */
+const BOBAS_BOOST = 1.1;
+const TENDERS_SPEED = 46;
+const TENDERS_LIFE = 3.5;
+/** The Bunny: how fast it hops, how sharply it turns after its target, in radians a second, and for how long. */
 const BUNNY_SPEED = 40;
 const BUNNY_TURN = 3;
 const BUNNY_LIFE = 6;
-const SLICK_LIFE = 30;
+const PAINT_LIFE = 30;
 /** Seconds a WILD Couch stays in tow if nothing hits it. */
 const COUCH_LIFE = 15;
-/** Seconds of boost from the Olympic Torch, untouchable throughout. */
-const TORCH_TIME = 3;
+/** Seconds aboard the Campus Circulator, untouchable throughout, and how close a kart it knocks aside is, in meters. */
+const SHUTTLE_TIME = 3;
+const SHUTTLE_REACH = 2.9;
 /** How far over or under a box a kart can be and still take it, in meters. */
 const REACH_UP = 3;
 
-/** Seconds Forest's Roar's shockwave takes to spread, and how far it spreads, for show. */
+/** Seconds a Bear Roar's shockwave takes to spread, and how far it spreads, for show. */
 const ROAR_TIME = 0.7;
 const ROAR_REACH = 30;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -92,23 +94,22 @@ export class Items {
         this.tokens.push({mesh, box, x, y, z, hiddenFor: 0, phase: Math.random() * 6});
       }
     }
-    this.flame = new THREE.SpriteMaterial({map: glowTexture(), color: '#ff9a3c', blending: THREE.AdditiveBlending,
-      depthWrite: false});
   }
 
   /** Empties the track of everything thrown, dropped, towed and spreading. */
   clear() {
-    for (const list of [this.legs, this.bunnies, this.slicks, this.couches, this.torches, this.roars, this.coins]) {
-      for (const thing of list || []) this.group.remove(thing.mesh);
+    for (const list of [this.tenders, this.bunnies, this.paint, this.couches, this.shuttles, this.roars, this.cups]) {
+      for (const thing of list || []) thing.mesh.removeFromParent();
     }
-    this.legs = [];
+    this.tenders = [];
     this.bunnies = [];
-    this.slicks = [];
+    this.paint = [];
     this.couches = [];
-    this.torches = [];
+    /** @type {!Array<{owner: !Object, mesh: !THREE.Object3D, age: number, hit: !Set<!Object>}>} Shuttles, and who each has knocked aside. */
+    this.shuttles = [];
     this.roars = [];
-    /** @type {!Array<{owner: !Object, mesh: !THREE.Object3D}>} Bear Bucks circling whoever holds them. */
-    this.coins = [];
+    /** @type {!Array<{owner: !Object, mesh: !THREE.Object3D}>} Cups of boba circling whoever holds three. */
+    this.cups = [];
   }
 
   /** Shows every token again and clears the track. */
@@ -122,13 +123,13 @@ export class Items {
 
   /**
    * Hits a racer with an item: a towed couch takes it instead, and a racer
-   * carrying the Olympic Torch shrugs it off.
+   * aboard the Campus Circulator shrugs it off.
    * @param {!Object} r
    * @param {function(string, !Object)} onEvent Told 'hit', or 'blocked' when a couch took it.
    * @return {boolean} Whether anything stopped the item.
    */
   strike(r, onEvent) {
-    if (this.torches.some((t) => t.owner === r)) return true;
+    if (this.shuttles.some((s) => s.owner === r)) return true;
     const couch = this.couches.find((c) => c.owner === r);
     if (couch) {
       this.remove(this.couches, couch);
@@ -180,12 +181,12 @@ export class Items {
       return false;
     };
 
-    for (const leg of [...this.legs]) {
-      leg.age += dt;
-      this.fly(leg, dt);
-      leg.mesh.position.set(leg.x, leg.y + 0.8, leg.z);
-      leg.mesh.rotation.y += dt * 14;
-      if (leg.age > LEG_LIFE || hitWhoever(leg, 1.6)) this.remove(this.legs, leg);
+    for (const tray of [...this.tenders]) {
+      tray.age += dt;
+      this.fly(tray, dt);
+      tray.mesh.position.set(tray.x, tray.y + 0.8, tray.z);
+      tray.mesh.rotation.y += dt * 14;
+      if (tray.age > TENDERS_LIFE || hitWhoever(tray, 1.6)) this.remove(this.tenders, tray);
     }
 
     for (const bunny of [...this.bunnies]) {
@@ -208,9 +209,9 @@ export class Items {
       if (bunny.age > BUNNY_LIFE || hitWhoever(bunny, 1.7)) this.remove(this.bunnies, bunny);
     }
 
-    for (const slick of [...this.slicks]) {
-      slick.age += dt;
-      if (slick.age > SLICK_LIFE || hitWhoever(slick, 1.9, true)) this.remove(this.slicks, slick);
+    for (const spill of [...this.paint]) {
+      spill.age += dt;
+      if (spill.age > PAINT_LIFE || hitWhoever(spill, 1.9, true)) this.remove(this.paint, spill);
     }
 
     // Towed, circling and carried things keep up with their racers.
@@ -222,31 +223,34 @@ export class Items {
       couch.mesh.rotation.y = -k.heading;
       if (couch.age > COUCH_LIFE) this.remove(this.couches, couch);
     }
-    for (const coin of [...this.coins]) {
-      const r = coin.owner;
-      if (r.item !== 'bucks' || coin.index >= r.uses) {
-        this.remove(this.coins, coin);
+    for (const cup of [...this.cups]) {
+      const r = cup.owner;
+      if (r.item !== 'bobas' || cup.index >= r.uses) {
+        this.remove(this.cups, cup);
         continue;
       }
-      const a = this.time * 3 + coin.index * Math.PI * 2 / 3;
-      coin.mesh.position.set(r.kart.x + Math.cos(a) * 1.9, r.kart.y + 1.3, r.kart.z + Math.sin(a) * 1.9);
-      coin.mesh.rotation.y = -a;
+      const a = this.time * 3 + cup.index * Math.PI * 2 / 3;
+      cup.mesh.position.set(r.kart.x + Math.cos(a) * 1.9, r.kart.y + 1.3, r.kart.z + Math.sin(a) * 1.9);
     }
     for (const r of racers) {
-      if (r.item === 'bucks' && !this.coins.some((c) => c.owner === r)) {
+      if (r.item === 'bobas' && !this.cups.some((c) => c.owner === r)) {
         for (let index = 0; index < r.uses; index++) {
-          const mesh = coinMesh();
+          const mesh = cupMesh();
           this.group.add(mesh);
-          this.coins.push({owner: r, index, mesh});
+          this.cups.push({owner: r, index, mesh});
         }
       }
     }
-    for (const torch of [...this.torches]) {
-      torch.age += dt;
-      const k = torch.owner.kart;
-      torch.mesh.position.set(k.x, k.y + 2.6, k.z);
-      torch.fire.scale.setScalar(1.3 + Math.random() * 0.5);
-      if (torch.age > TORCH_TIME) this.remove(this.torches, torch);
+    for (const shuttle of [...this.shuttles]) {
+      shuttle.age += dt;
+      const k = shuttle.owner.kart;
+      for (const r of racers) {
+        if (r === shuttle.owner || shuttle.hit.has(r) || Math.abs(r.kart.y - k.y) > REACH_UP) continue;
+        if (Math.hypot(r.kart.x - k.x, r.kart.z - k.z) > SHUTTLE_REACH) continue;
+        shuttle.hit.add(r);
+        this.strike(r, onEvent);
+      }
+      if (shuttle.age > SHUTTLE_TIME) this.remove(this.shuttles, shuttle);
     }
     for (const roar of [...this.roars]) {
       roar.age += dt;
@@ -293,20 +297,20 @@ export class Items {
     };
     if (item === 'boba') {
       k.boost(BOBA_BOOST);
-    } else if (item === 'bucks') {
-      k.boost(BUCK_BOOST);
-    } else if (item === 'leg') {
-      this.legs.push(launch(legMesh(), LEG_SPEED));
+    } else if (item === 'bobas') {
+      k.boost(BOBAS_BOOST);
+    } else if (item === 'tenders') {
+      this.tenders.push(launch(tendersMesh(), TENDERS_SPEED));
     } else if (item === 'bunny') {
       this.bunnies.push({...launch(bunnyMesh(), BUNNY_SPEED), target: place > 0 ? racers[place - 1] : null});
-    } else if (item === 'lemonade') {
+    } else if (item === 'paint') {
       const x = k.x - fx * 3.2;
       const z = k.z - fz * 3.2;
-      const mesh = slickMesh();
+      const mesh = paintMesh();
       mesh.position.set(x, this.world.heightAt(x, z, k.y) + 0.12, z);
       mesh.quaternion.setFromUnitVectors(UP, this.world.normalAt(x, z));
       this.group.add(mesh);
-      this.slicks.push({mesh, owner: racer, age: 0, x, y: mesh.position.y, z});
+      this.paint.push({mesh, owner: racer, age: 0, x, y: mesh.position.y, z});
     } else if (item === 'couch') {
       for (const old of this.couches.filter((c) => c.owner === racer)) this.remove(this.couches, old);
       const mesh = couchMesh();
@@ -319,17 +323,19 @@ export class Items {
       mesh.position.set(k.x, k.y + 0.8, k.z);
       this.group.add(mesh);
       this.roars.push({mesh, age: 0});
-    } else if (item === 'torch') {
-      k.boost(TORCH_TIME);
-      const {mesh, fire} = torchMesh(this.flame);
-      this.group.add(mesh);
-      this.torches.push({mesh, fire, owner: racer, age: 0});
+    } else if (item === 'shuttle') {
+      k.boost(SHUTTLE_TIME);
+      for (const old of this.shuttles.filter((t) => t.owner === racer)) this.remove(this.shuttles, old);
+      // Part of the kart's own body, so it leans, flips and hides with it.
+      const mesh = shuttleMesh();
+      k.body.add(mesh);
+      this.shuttles.push({mesh, owner: racer, age: 0, hit: new Set()});
     }
     return item;
   }
 
   remove(list, thing) {
-    this.group.remove(thing.mesh);
+    thing.mesh.removeFromParent();
     list.splice(list.indexOf(thing), 1);
   }
 }
@@ -349,24 +355,40 @@ function roll(place) {
 
 const shiny = (color, shininess = 90) => new THREE.MeshPhongMaterial({color, shininess, specular: '#ffffff'});
 
-/** @return {!THREE.Group} A roast turkey leg, bone and all. */
-function legMesh() {
+/** @return {!THREE.Group} A Half & Half: a paper tray of chicken tenders and fries. */
+function tendersMesh() {
   const g = new THREE.Group();
-  const meat = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), shiny('#9a4f1c', 60));
-  meat.scale.set(1.45, 1, 1);
-  meat.position.x = 0.2;
-  const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8).rotateZ(Math.PI / 2), shiny('#f1e6cf', 30));
-  bone.position.x = -0.45;
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), bone.material);
-  knob.position.x = -0.75;
-  g.add(meat, bone, knob);
+  const paper = new THREE.MeshPhongMaterial({color: '#f4f0e6', side: THREE.DoubleSide, flatShading: true});
+  const stripe = new THREE.MeshPhongMaterial({color: '#c8202c', side: THREE.DoubleSide, flatShading: true});
+  const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.6, 0.36, 4, 1, true).rotateY(Math.PI / 4), paper);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.77, 0.14, 4, 1, true).rotateY(Math.PI / 4), stripe);
+  band.position.y = 0.11;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.04, 0.85), paper);
+  base.position.y = -0.17;
+  g.add(tray, band, base);
+  const crust = shiny('#b8691f', 30);
+  for (const [x, y, z, turn] of [[-0.28, 0.16, -0.22, 0.2], [-0.22, 0.2, 0.2, -0.25], [-0.26, 0.36, 0, 0.1]]) {
+    const tender = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 4, 8).rotateZ(Math.PI / 2), crust);
+    tender.position.set(x, y, z);
+    tender.rotation.set(0, turn, 0.12);
+    tender.scale.y = 0.8;
+    g.add(tender);
+  }
+  const potato = shiny('#f2c546', 30);
+  for (let i = 0; i < 11; i++) {
+    const fry = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.62, 0.085), potato);
+    fry.position.set(0.2 + (i % 3) * 0.13, 0.22 + (i % 2) * 0.08, -0.36 + Math.floor(i / 3) * 0.22);
+    fry.rotation.set(((i * 7) % 5 - 2) * 0.16, i, ((i * 3) % 5 - 2) * 0.14);
+    g.add(fry);
+  }
+  g.scale.setScalar(1.15);
   return g;
 }
 
 /** @return {!THREE.Group} The bronze bunny from beside Olin Library, hopping. */
 function bunnyMesh() {
   const g = new THREE.Group();
-  const bronze = shiny('#8a6233', 110);
+  const bronze = shiny('#b5813f', 110);
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), bronze);
   body.scale.set(1.15, 0.95, 0.85);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), bronze);
@@ -378,26 +400,43 @@ function bunnyMesh() {
     ear.rotation.z = 0.25;
     g.add(ear);
   }
+  g.scale.setScalar(1.4);
   return g;
 }
 
-/** @return {!THREE.Group} A puddle of frozen lemonade with lemon slices in it. */
-function slickMesh() {
+/** @return {!THREE.Group} Wet paint in club-ad colors, as on the South 40 Underpass, and the can it came from. */
+function paintMesh() {
   const g = new THREE.Group();
-  const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.9, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshPhongMaterial({color: '#f3d64a', shininess: 140, specular: '#ffffff', transparent: true, opacity: 0.88,
-        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4}));
-  g.add(puddle);
-  const peel = shiny('#f2c21b', 60);
-  const pith = shiny('#fff8d6', 20);
-  for (const [x, z] of [[0.6, 0.3], [-0.5, 0.6], [0.1, -0.7]]) {
-    const slice = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.04, 14), peel);
-    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 14), pith);
-    slice.position.set(x, 0.03, z);
-    inner.position.set(x, 0.035, z);
-    g.add(slice, inner);
-  }
+  [['#ffd21f', 1.65, 0, 0], ['#12a150', 0.72, 0.85, 0.75], ['#e8262f', 0.62, -0.95, 0.5], ['#2f8df0', 0.55, 0.1, -1.05]]
+      .forEach(([color, radius, x, z], i) => {
+        const blob = new THREE.Mesh(blobGeometry(radius, i), new THREE.MeshPhongMaterial({color, shininess: 140,
+          specular: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true,
+          polygonOffsetFactor: -4 - i}));
+        blob.position.set(x, i * 0.01, z);
+        blob.renderOrder = i;
+        g.add(blob);
+      });
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.62, 14).rotateZ(Math.PI / 2), shiny('#dfe3e8', 140));
+  can.position.set(-0.2, 0.3, 0.1);
+  can.rotation.y = 0.5;
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.3, 14, 1, true).rotateZ(Math.PI / 2), shiny('#a51417', 60));
+  const inside = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.64, 14).rotateZ(Math.PI / 2), shiny('#ffd21f', 140));
+  can.add(label, inside);
+  g.add(can);
   return g;
+}
+
+/** @return {!THREE.BufferGeometry} A flat splat with a lobed edge, a different one for each seed. */
+function blobGeometry(radius, seed) {
+  const shape = new THREE.Shape();
+  const points = 40;
+  for (let i = 0; i <= points; i++) {
+    const a = i / points * Math.PI * 2;
+    const r = radius * (1 + 0.13 * Math.sin(a * 5 + seed * 2) + 0.08 * Math.sin(a * 8 + seed));
+    if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
 /** @return {!THREE.Group} An inflatable couch in WashU red, towed behind as a shield. */
@@ -416,26 +455,83 @@ function couchMesh() {
   return g;
 }
 
-/** @return {!THREE.Mesh} A gold Bear Buck, a paw stamped on it. */
-function coinMesh() {
-  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.07, 18).rotateX(Math.PI / 2),
-      new THREE.MeshPhongMaterial({color: '#f2c230', shininess: 160, specular: '#fff6c2', emissive: '#4a3300'}));
-  return coin;
+/** @return {!THREE.Group} A cup of milk tea, tapioca pearls at the bottom and a fat straw through the lid. */
+function cupMesh() {
+  const g = new THREE.Group();
+  const tea = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.22, 0.62, 14), shiny('#d3a273', 120));
+  const pearls = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.23, 0.18, 14), shiny('#2b1710', 120));
+  pearls.position.y = -0.22;
+  const lid = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), shiny('#f6f2ea', 140));
+  lid.position.y = 0.31;
+  lid.scale.y = 0.5;
+  const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.6, 8), shiny('#c8202c', 90));
+  straw.position.set(0.05, 0.6, 0);
+  straw.rotation.z = -0.2;
+  g.add(tea, pearls, lid, straw);
+  return g;
+}
+
+/** @type {?THREE.Group} The shuttle, built once and copied for each ride. */
+let shuttleModel = null;
+
+/** @return {!THREE.Group} The campus shuttle bus, worn over a kart facing +x, its driver's head out of the roof. */
+function shuttleMesh() {
+  if (!shuttleModel) {
+    shuttleModel = new THREE.Group();
+    const face = (width, draw) => new THREE.MeshPhongMaterial({map: busTexture(width, draw), shininess: 80, specular: '#777777'});
+    const glass = '#1b2733';
+    const side = face(512, (g) => {
+      g.fillStyle = glass;
+      for (let x = 18; x < 490; x += 80) g.fillRect(x, 16, 70, 44);
+      g.fillStyle = '#ffffff';
+      g.font = 'italic 900 40px Arial, sans-serif';
+      g.fillText('CIRCULATOR', 256, 91);
+    });
+    const front = face(256, (g) => {
+      g.fillStyle = glass;
+      g.fillRect(20, 14, 216, 50);
+      g.fillStyle = '#fff3b0';
+      g.fillRect(16, 100, 38, 18);
+      g.fillRect(202, 100, 38, 18);
+    });
+    const back = face(256, (g) => {
+      g.fillStyle = glass;
+      g.fillRect(36, 12, 184, 42);
+      g.fillStyle = '#ffffff';
+      g.font = 'italic 900 32px Arial, sans-serif';
+      g.fillText('CIRCULATOR', 128, 88);
+      g.fillStyle = '#ff3b30';
+      g.fillRect(10, 106, 34, 16);
+      g.fillRect(212, 106, 34, 16);
+    });
+    const roof = shiny('#f4f4f1', 60);
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(4.7, 1.2, 1.96), [front, back, roof, roof, side, side]);
+    shell.position.set(0.1, 0.92, 0);
+    shuttleModel.add(shell);
+  }
+  return shuttleModel.clone();
 }
 
 /**
- * @param {!THREE.SpriteMaterial} flame
- * @return {{mesh: !THREE.Group, fire: !THREE.Sprite}} The Olympic torch held high, alight.
+ * @param {number} width
+ * @param {function(!CanvasRenderingContext2D)} draw Adds windows, lights and lettering, centered on the point given.
+ * @return {!THREE.CanvasTexture} One face of the shuttle: white over a WashU red band.
  */
-function torchMesh(flame) {
-  const mesh = new THREE.Group();
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.07, 0.9, 10), shiny('#d9b24a', 150));
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.16, 0.2, 12), handle.material);
-  cup.position.y = 0.5;
-  const fire = new THREE.Sprite(flame);
-  fire.position.y = 0.95;
-  mesh.add(handle, cup, fire);
-  return {mesh, fire};
+function busTexture(width, draw) {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f1';
+  g.fillRect(0, 0, width, 128);
+  g.fillStyle = '#a51417';
+  g.fillRect(0, 70, width, 40);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  draw(g);
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 /** @return {!THREE.MeshPhongMaterial} A glassy item box with a white paw print on every face. */

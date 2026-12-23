@@ -36,10 +36,12 @@ test('a shortcut across a corner carries progress to where it rejoins, lap and a
   const cut = {...track, shortcuts: [{from, to, ax: track.x[from], az: track.z[from], bx: track.x[to], bz: track.z[to]}]};
   const p = {index: from, lap: 0};
   let last = -1;
-  for (let k = 1; k <= 20; k++) {
-    const x = track.x[from] + (track.x[to] - track.x[from]) * k / 20;
-    const z = track.z[from] + (track.z[to] - track.z[from]) * k / 20;
-    advanceProgress(cut, p, x, z);
+  // In steps shorter than a sample, as karts take, so progress often stands still.
+  const steps = 400;
+  for (let k = 1; k <= steps; k++) {
+    const x = track.x[from] + (track.x[to] - track.x[from]) * k / steps;
+    const z = track.z[from] + (track.z[to] - track.z[from]) * k / steps;
+    assert.ok(advanceProgress(cut, p, x, z) < 1, 'a racer on the shortcut is never off course');
     const covered = p.lap * track.count + p.index;
     assert.ok(covered >= last, 'progress never goes backward along the shortcut');
     last = covered;

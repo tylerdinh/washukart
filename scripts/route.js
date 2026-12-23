@@ -19,7 +19,8 @@ import {buildTrack} from '../src/race.js';
  * Forsyth, out over the south fields and round to a ramp facing Sumers
  * Recreation Center, whose lip throws karts over its wall and through its
  * roof to a splash. Pool: through Sumers to the window in its south-facing
- * wall, and a flight out of it to touchdown.
+ * wall, and a flight out of it to touchdown. Leap: where karts come down off
+ * the ramp at the end of the Mudd Field shortcut.
  */
 const POINTS = [
   [372, -222.5], [388, -223], [404, -225], [419, -228.5], [432, -235], [440, -247.5], [442.7, -265], [443.2, -285],
@@ -36,7 +37,7 @@ const POINTS = [
   [-488.2, -376.1, 'poolOut'], [-483, -355], [-476.8, -330],
   [-470, -303, 'touchdown'], [-464, -279], [-453, -262], [-434, -254], [-396, -259], [-372, -268], [-346, -277], [-320, -281], [-293, -287],
   [-262, -304], [-225, -325], [-180, -337], [-130, -338], [-85, -328], [-50, -309], [-20, -287], [8, -269],
-  [32, -250.5], [60, -245.5], [92, -241], [114, -221], [139, -202], [170, -187], [205, -178.6], [220, -178.4],
+  [32, -250.5, 'leapDown'], [60, -245.5], [92, -241], [114, -221], [139, -202], [170, -187], [205, -178.6], [220, -178.4],
   [231, -181.2], [237.8, -180.9], [242.4, -187.5], [243.2, -199], [248.5, -212], [263, -223], [283, -226.6], [299, -225.4], [313, -223.85], [328, -222.15], [350, -221.6],
 ];
 /**
