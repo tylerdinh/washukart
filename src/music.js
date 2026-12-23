@@ -31,12 +31,20 @@ let playing = null;
 /** @type {?{audio: !HTMLAudioElement, gain: !GainNode}} */
 let current = null;
 let hype = false;
+/** Whether the player wants music at all, and whether it's turned down for a pause. */
+let wanted = true;
+let ducked = false;
 /**
  * The chain every track plays into: a volume for ducking, then shelves that
  * lift the bass and top end in hype mode, and a crowd cheering beside it.
  * @type {?{bus: !Object, out: !GainNode, low: !BiquadFilterNode, high: !BiquadFilterNode, crowd: !GainNode}}
  */
 let chain = null;
+
+/** @return {number} How loud the music should be now. */
+function level() {
+  return wanted ? VOLUME * (ducked ? 0.35 : 1) : 0;
+}
 
 /** @return {?Object} The chain, built on the sound bus the first time it's running. */
 function ensureChain() {
@@ -45,7 +53,7 @@ function ensureChain() {
   if (chain?.bus.ctx === bus.ctx) return chain;
   const ctx = bus.ctx;
   const out = ctx.createGain();
-  out.gain.value = VOLUME;
+  out.gain.value = level();
   const low = ctx.createBiquadFilter();
   low.type = 'lowshelf';
   low.frequency.value = 140;
@@ -138,10 +146,29 @@ export function setMusicTempo(multiplier) {
 
 /**
  * Turns the music down while paused, and back up after.
- * @param {boolean} ducked
+ * @param {boolean} down
  */
-export function duckMusic(ducked) {
-  if (chain) chain.out.gain.setTargetAtTime(ducked ? VOLUME * 0.35 : VOLUME, chain.bus.ctx.currentTime, 0.1);
+export function duckMusic(down) {
+  ducked = down;
+  if (chain) chain.out.gain.setTargetAtTime(level(), chain.bus.ctx.currentTime, 0.1);
+}
+
+/**
+ * Turns the music on or off.
+ * @param {boolean} on
+ */
+export function setMusic(on) {
+  wanted = on;
+  duckMusic(ducked);
+}
+
+/**
+ * Stops the track where it is while the page is hidden, or carries on.
+ * @param {boolean} asleep
+ */
+export function sleepMusic(asleep) {
+  if (asleep) current?.audio.pause();
+  else resumeMusic();
 }
 
 /**
@@ -156,5 +183,5 @@ export function setMusicHype(on) {
   const ease = on ? 0.15 : 0.6;
   chain.low.gain.setTargetAtTime(on ? 8 : 0, t, ease);
   chain.high.gain.setTargetAtTime(on ? 4 : 0, t, ease);
-  chain.crowd.gain.setTargetAtTime(on ? 0.06 : 0, t, ease);
+  chain.crowd.gain.setTargetAtTime(on && wanted ? 0.06 : 0, t, ease);
 }

@@ -7,9 +7,15 @@
  */
 
 let ctx = null;
+/** Everything heard goes through output; all but the music goes through master first. */
+let output = null;
 let master = null;
 let engine = null;
 let screech = null;
+
+/** The overall volume, and whether the player has turned effects off. */
+const VOLUME = 0.5;
+let effectsOn = true;
 
 /** Starts audio, or resumes it if the browser held it back; call from a user gesture. */
 export function startAudio() {
@@ -23,9 +29,12 @@ export function startAudio() {
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
   ctx = new Context();
   if (ctx.state !== 'running') ctx.resume();
+  output = ctx.createGain();
+  output.gain.value = VOLUME;
+  output.connect(ctx.destination);
   master = ctx.createGain();
-  master.gain.value = 0.5;
-  master.connect(ctx.destination);
+  master.gain.value = effectsOn ? 1 : 0;
+  master.connect(output);
   loadSamples();
 
   const low = ctx.createOscillator();
@@ -65,6 +74,25 @@ export function startAudio() {
 }
 
 /**
+ * Turns everything but the music on or off.
+ * @param {boolean} on
+ */
+export function setEffects(on) {
+  effectsOn = on;
+  if (master) master.gain.value = on ? 1 : 0;
+}
+
+/**
+ * Silences everything while the page is hidden, or brings it back.
+ * @param {boolean} asleep
+ */
+export function sleepAudio(asleep) {
+  if (!ctx) return;
+  if (asleep) ctx.suspend();
+  else ctx.resume();
+}
+
+/**
  * Fades the tire screech in or out.
  * @param {boolean} on
  * @param {number} tier Mini-turbo tier reached, which raises the pitch.
@@ -81,7 +109,7 @@ export function setScreech(on, tier) {
  * @return {?{ctx: !AudioContext, destination: !AudioNode}} Null before start.
  */
 export function audioBus() {
-  return ctx ? {ctx, destination: master} : null;
+  return ctx ? {ctx, destination: output} : null;
 }
 
 /**

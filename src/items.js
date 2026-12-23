@@ -12,21 +12,21 @@ import * as THREE from 'three';
 import {glowTexture} from './textures.js';
 
 /**
- * Each item: its name, how many times it can be used, and its odds of
+ * Each item: its name, what it does in a few words, how many times it can be used, and its odds of
  * turning up for the racer in first and in last, blended between for the
  * places in between. Leaders get things to defend with, trailers things to
  * catch up with.
- * @type {!Object<string, {name: string, uses: number, odds: !Array<number>}>}
+ * @type {!Object<string, {name: string, does: string, uses: number, odds: !Array<number>}>}
  */
 export const ITEMS = {
-  boba: {name: 'Whispers Boba', uses: 1, odds: [0.2, 0.15]},
-  bucks: {name: 'Bear Bucks', uses: 3, odds: [0, 0.2]},
-  leg: {name: 'Turkey Leg', uses: 1, odds: [0.3, 0.1]},
-  bunny: {name: 'Bronze Bunny', uses: 1, odds: [0.05, 0.15]},
-  lemonade: {name: 'Lemonade Slick', uses: 1, odds: [0.3, 0.05]},
-  couch: {name: 'WILD Couch', uses: 1, odds: [0.15, 0.05]},
-  roar: {name: "Forest's Roar", uses: 1, odds: [0, 0.1]},
-  torch: {name: 'Olympic Torch', uses: 1, odds: [0, 0.2]},
+  boba: {name: 'Whispers Boba', does: 'Speed boost', uses: 1, odds: [0.2, 0.15]},
+  bucks: {name: 'Bear Bucks', does: '3 speed boosts', uses: 3, odds: [0, 0.2]},
+  leg: {name: 'Turkey Leg', does: 'Throw it straight ahead', uses: 1, odds: [0.3, 0.1]},
+  bunny: {name: 'Bronze Bunny', does: 'Chases the kart ahead', uses: 1, odds: [0.05, 0.15]},
+  lemonade: {name: 'Lemonade Slick', does: 'Drop it behind you', uses: 1, odds: [0.3, 0.05]},
+  couch: {name: 'WILD Couch', does: 'Blocks one hit', uses: 1, odds: [0.15, 0.05]},
+  roar: {name: "Forest's Roar", does: 'Spins out everyone ahead', uses: 1, odds: [0, 0.1]},
+  torch: {name: 'Olympic Torch', does: 'Long, unstoppable boost', uses: 1, odds: [0, 0.2]},
 };
 
 /** Where the boxes in a row sit across the track, as fractions of its half width. */

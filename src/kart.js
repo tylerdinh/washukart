@@ -20,6 +20,12 @@ const COAST_DRAG = 4;
 const TURN_RATE = 2.4;
 const GRIP = 10;
 const RADIUS = 1.1;
+/**
+ * Hitting a wall: the most speed one hit costs, and the speed into the wall
+ * that costs it, so a scrape is only a scrape. For a moment after, the kart
+ * turns to run along the wall, in radians a second, rather than nosing into it.
+ */
+const WALL = {loss: 0.2, hard: 14, turn: 4.5, time: 0.18};
 const GRAVITY = 22;
 /** Gravity once launched off a jump: floatier, to leave time for tricks. */
 export const AIR_GRAVITY = 12;
@@ -201,6 +207,8 @@ export class Kart {
     this.boostTime = 0;
     this.spinTime = 0;
     this.stallTime = 0;
+    /** @type {?{nx: number, nz: number, time: number}} The wall just hit, the way it faces, and how long it still turns the kart. */
+    this.wall = null;
     this.bump = 0;
     this.squash = 0;
     /** How far the model swings into a drift, eased. */
@@ -281,7 +289,7 @@ export class Kart {
     Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0, driftWindow: 0,
       boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, launched: false, lastGround: NaN,
       driftAngle: 0, hype: 0, hypeTime: 0, chain: 0, chainTimer: 0, gestureTime: 0, cheering: false, grindTime: 0,
-      onRail: false, railFloor: null, nextGesture: null, shownSpin: noTurns(),
+      onRail: false, railFloor: null, wall: null, nextGesture: null, shownSpin: noTurns(),
       tilt: {pitch: 0, roll: 0}, bailTime: 0});
     this.air.reset();
   }
@@ -478,9 +486,11 @@ export class Kart {
       if (into < 0) {
         this.vx -= 1.35 * into * hit.nx;
         this.vz -= 1.35 * into * hit.nz;
-        this.vx *= 0.8;
-        this.vz *= 0.8;
         impact = -into;
+        const keep = 1 - WALL.loss * Math.min(1, impact / WALL.hard);
+        this.vx *= keep;
+        this.vz *= keep;
+        this.wall = {nx: hit.nx, nz: hit.nz, time: WALL.time};
         if (impact > 6) {
           this.drifting = 0;
           this.chain = 0;
@@ -490,6 +500,7 @@ export class Kart {
         }
       }
     }
+    this.turnAlongWall(dt, throttle, spinning);
     this.settle(dt, world);
     if (this.surface === Surface.STEPS && this.grounded) this.bump += Math.abs(f) * 0.004 * Math.random();
     this.bump = Math.max(0, this.bump - dt * 3) + impact * 0.04;
@@ -497,6 +508,24 @@ export class Kart {
     this.squash *= Math.exp(-dt * 9);
     this.emit(dt, f);
     return impact;
+  }
+
+  /**
+   * Turns a kart nosing into a wall it just hit to run along it, so it slides
+   * on by instead of sticking. Head on, it goes the way the driver steers.
+   */
+  turnAlongWall(dt, throttle, spinning) {
+    if (!this.wall) return;
+    this.wall.time -= dt;
+    const {nx, nz, time} = this.wall;
+    if (time <= 0) this.wall = null;
+    const cos = Math.cos(this.heading);
+    const sin = Math.sin(this.heading);
+    const facing = cos * nx + sin * nz;
+    if (facing >= 0 || throttle < 0 || spinning) return;
+    const swing = cos * nz - sin * nx;
+    const way = Math.abs(swing) < 0.3 && Math.abs(this.steer) > 0.2 ? -Math.sign(this.steer) : Math.sign(swing || 1);
+    this.heading += way * WALL.turn * -facing * dt;
   }
 
   /**

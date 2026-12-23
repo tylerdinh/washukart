@@ -1,51 +1,117 @@
 /**
- * @fileoverview The player's controls, from the keyboard or on-screen touch
- * buttons. Touch play accelerates on its own, since a thumb can't hold gas
- * and steer and drift at once.
+ * @fileoverview The player's controls, from the keyboard, a gamepad or the
+ * screen. Touch play accelerates on its own, since a thumb can't hold gas
+ * and steer and drift at once, and steers with a pad a thumb slides across.
  */
 
 const held = new Set();
 const pressed = new Set();
+/** Whether the screen is the controller, which starts as a guess and follows whatever was used last. */
 let touchMode = false;
 
 const KEYS = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'drift', KeyF: 'hype', KeyQ: 'hype', ShiftLeft: 'item', ShiftRight: 'item', KeyE: 'item', KeyX: 'item',
-  Escape: 'pause', KeyP: 'pause', Enter: 'confirm',
+  Escape: 'pause', KeyP: 'pause', Enter: 'confirm', KeyR: 'reset', KeyM: 'mute',
 };
 
-/** Starts listening to the keyboard and the touch buttons in the page. */
+/**
+ * The steering pad: how far from its middle, in pixels, a thumb must be to
+ * steer at all and to steer fully, the least it steers once it does, and
+ * how far up or down a slide must go to count as pressing that way in the air.
+ */
+const PAD = {dead: 5, full: 44, least: 0.45, lift: 34};
+/** The thumb on the steering pad: its pointer, and where it is relative to the pad's middle and where it landed. */
+let thumb = null;
+
+/** Gamepad buttons, in the standard layout, and the actions they do; A is both gas and confirm. */
+const BUTTONS = {0: ['up', 'confirm'], 1: ['item'], 2: ['down'], 3: ['hype'], 4: ['drift'], 5: ['drift'],
+  6: ['down'], 7: ['up'], 8: ['reset'], 9: ['pause'], 12: ['up'], 13: ['down'], 14: ['left'], 15: ['right']};
+/** How far a stick must be pushed to count. */
+const STICK = 0.25;
+/** What the gamepad holds down, and how far it steers, 1 for left. */
+const pad = {held: new Set(), steer: 0};
+
+/**
+ * Switches between touch and other controls.
+ * @param {boolean} on
+ */
+function setTouch(on) {
+  touchMode = on;
+  document.body.classList.toggle('touch', on);
+}
+
+/** Notes an action going down. */
+function press(action) {
+  if (!held.has(action)) pressed.add(action);
+  held.add(action);
+}
+
+/** Starts listening to the keyboard and the touch controls in the page. */
 export function initInput() {
+  setTouch(prefersTouch());
   window.addEventListener('keydown', (e) => {
     const action = KEYS[e.code];
-    if (!action) return;
+    // Browser shortcuts, such as reload, aren't for the game.
+    if (!action || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-    if (!held.has(action)) pressed.add(action);
-    held.add(action);
+    if (touchMode) setTouch(false);
+    press(action);
   });
   window.addEventListener('keyup', (e) => held.delete(KEYS[e.code]));
-  window.addEventListener('blur', () => held.clear());
+  window.addEventListener('blur', releaseAll);
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && !touchMode) setTouch(true);
+  }, {capture: true});
+  // A long press on a control must not open the browser's menu.
+  window.addEventListener('contextmenu', (e) => e.target.closest('.touch-controls') && e.preventDefault());
 
   for (const button of document.querySelectorAll('[data-touch]')) {
     const action = button.dataset.touch;
-    const down = (e) => {
+    button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      touchMode = true;
-      if (!held.has(action)) pressed.add(action);
-      held.add(action);
+      press(action);
       button.classList.add('down');
-    };
+    });
     const up = (e) => {
       e.preventDefault();
       held.delete(action);
       button.classList.remove('down');
     };
-    button.addEventListener('pointerdown', down);
-    button.addEventListener('pointerup', up);
-    button.addEventListener('pointercancel', up);
-    button.addEventListener('pointerleave', up);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, up);
   }
+
+  const steering = document.querySelector('[data-steer]');
+  const follow = (e) => {
+    const box = steering.getBoundingClientRect();
+    thumb.x = e.clientX - (box.left + box.width / 2);
+    thumb.y = e.clientY - thumb.top;
+    steering.dataset.steer = Math.abs(thumb.x) < PAD.dead ? '' : thumb.x < 0 ? 'left' : 'right';
+  };
+  steering.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    // Held even as the thumb slides off the pad's edge.
+    steering.setPointerCapture(e.pointerId);
+    thumb = {id: e.pointerId, top: e.clientY, x: 0, y: 0};
+    follow(e);
+  });
+  steering.addEventListener('pointermove', (e) => thumb?.id === e.pointerId && follow(e));
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    steering.addEventListener(type, (e) => {
+      if (thumb?.id !== e.pointerId) return;
+      thumb = null;
+      steering.dataset.steer = '';
+    });
+  }
+}
+
+/** Lets go of everything, as when the page loses focus and won't hear the release. */
+export function releaseAll() {
+  held.clear();
+  pad.held.clear();
+  thumb = null;
+  for (const el of document.querySelectorAll('[data-touch].down')) el.classList.remove('down');
 }
 
 /** @return {boolean} Whether a touch screen is the likely controller. */
@@ -53,25 +119,68 @@ export function prefersTouch() {
   return window.matchMedia('(pointer: coarse)').matches;
 }
 
+/** @return {boolean} Whether the player is on the touch controls. */
+export function onTouch() {
+  return touchMode;
+}
+
+/** Reads the first gamepad connected; call once a frame. */
+export function pollGamepad() {
+  const gamepad = navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard');
+  if (!gamepad) return;
+  const now = new Set();
+  gamepad.buttons.forEach((b, i) => {
+    if (b.pressed) for (const action of BUTTONS[i] || []) now.add(action);
+  });
+  const [x, y] = gamepad.axes;
+  pad.steer = Math.abs(x) > STICK ? -x : 0;
+  if (x < -0.5) now.add('left');
+  if (x > 0.5) now.add('right');
+  if (y < -0.6) now.add('stickup');
+  if (y > 0.6) now.add('stickdown');
+  for (const action of now) {
+    if (pad.held.has(action)) continue;
+    if (touchMode) setTouch(false);
+    // On the menus the stick moves the highlight; driving, it only steers and picks tricks.
+    pressed.add(action.replace('stick', ''));
+  }
+  pad.held = now;
+}
+
+/** @return {number} How far the thumb on the pad steers, 1 for left. */
+function thumbSteer() {
+  if (!thumb || Math.abs(thumb.x) < PAD.dead) return 0;
+  const far = Math.min(1, (Math.abs(thumb.x) - PAD.dead) / (PAD.full - PAD.dead));
+  return -Math.sign(thumb.x) * (PAD.least + (1 - PAD.least) * far);
+}
+
 /**
  * The driving controls this frame.
+ * @param {boolean=} airborne Whether the kart is up off a jump, where sliding a thumb up or down picks tricks.
  * @return {{throttle: number, steer: number, drift: boolean, hype: boolean, freestyle: boolean,
  *     dirs: !Array<string>}}
  */
-export function readControls() {
-  let throttle = (held.has('up') ? 1 : 0) - (held.has('down') ? 1 : 0);
-  if (touchMode && !held.has('down')) throttle = 1;
+export function readControls(airborne = false) {
+  const on = (action) => held.has(action) || pad.held.has(action);
+  const up = on('up') || (airborne && (pad.held.has('stickup') || thumb?.y < -PAD.lift));
+  const down = on('down') || (airborne && (pad.held.has('stickdown') || thumb?.y > PAD.lift));
+  const steer = (on('left') && !pad.steer ? 1 : 0) - (on('right') && !pad.steer ? 1 : 0) + pad.steer + thumbSteer();
   return {
-    throttle,
-    steer: (held.has('left') ? 1 : 0) - (held.has('right') ? 1 : 0),
+    throttle: down ? (on('up') ? 0 : -1) : up || touchMode ? 1 : 0,
+    steer: Math.max(-1, Math.min(1, steer)),
     // Enter, the menus' confirm key, is the drift and trick button too.
-    drift: held.has('drift') || held.has('confirm'),
-    hype: held.has('hype'),
-    // Touch steering can't tap out combos, so any trick press in hype mode makes a signature trick.
+    drift: on('drift') || held.has('confirm'),
+    hype: on('hype'),
+    // Thumbs can't tap out combos reliably, so any trick press in hype mode makes a signature trick.
     freestyle: touchMode,
-    // The arrow keys themselves, for combos: up and down cancel out in the throttle.
-    dirs: ['up', 'down', 'left', 'right'].filter((d) => held.has(d)).map((d) => d[0].toUpperCase()),
+    // The directions themselves, for combos: up and down cancel out in the throttle.
+    dirs: [up && 'U', down && 'D', steer > 0.3 && 'L', steer < -0.3 && 'R'].filter(Boolean),
   };
+}
+
+/** @return {boolean} Whether the player is on the gas for a rocket start; on touch, which has no gas, on Drift. */
+export function onGas() {
+  return touchMode ? held.has('drift') : held.has('up') || pad.held.has('up');
 }
 
 /**

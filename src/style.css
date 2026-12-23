@@ -124,14 +124,17 @@ body {
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
 #scene {
   position: fixed;
   inset: 0;
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
 }
 
 /* A 480i set: scanlines and a dark vignette over everything. */
@@ -297,6 +300,17 @@ button {
   -webkit-text-stroke: 6px var(--ink);
   paint-order: stroke fill;
   text-shadow: var(--hard);
+}
+
+/* What went wrong, in full, in place of the prompt. */
+.press.problem {
+  max-width: 34em;
+  margin-bottom: 14vh;
+  font-size: 1.15rem;
+  line-height: 1.4;
+  text-align: center;
+  text-transform: none;
+  animation: none !important;
 }
 
 /* Loading: each letter hops in turn. */
@@ -677,16 +691,39 @@ kbd.arrow {
   font-weight: 900;
 }
 
-.touch-only {
-  display: none;
-}
-
+body:not(.touch) .touch-only,
 .touch .keys-only {
   display: none;
 }
 
-.touch .touch-only {
-  display: block;
+/* The trick button is Enter on a keyboard, and Drift on a touch screen. */
+.touch kbd.act {
+  font-size: 0;
+}
+
+.touch kbd.act::after {
+  content: 'Drift';
+  font-size: 14px;
+}
+
+.goal {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.goal b {
+  color: var(--gold);
+}
+
+.pane[data-pane='tricks'] > .note {
+  grid-column: 1 / -1;
+  margin: 0 0 12px;
+}
+
+.sheet-back {
+  display: none;
 }
 
 /* The tricks: headed sections of names beside their keys, two to a row. */
@@ -808,10 +845,8 @@ kbd.arrow {
   position: fixed;
   left: 50%;
   bottom: 132px;
-  display: flex;
-  gap: 7px;
-  align-items: center;
   padding: 8px 24px;
+  text-align: center;
   font-family: var(--wide);
   font-size: 16px;
   font-style: normal;
@@ -828,12 +863,6 @@ kbd.arrow {
 
 .hint:empty {
   display: none;
-}
-
-.touch .hint {
-  bottom: 236px;
-  white-space: normal;
-  max-width: 92vw;
 }
 
 .note {
@@ -895,10 +924,20 @@ kbd.arrow {
 }
 
 .best-line {
-  margin: 0 0 22px;
+  margin: 0 0 6px;
   font-weight: 600;
   font-size: 1.2rem;
   color: var(--muted);
+}
+
+#results-best {
+  color: var(--gold);
+}
+
+#results-trick {
+  max-width: 34em;
+  margin-bottom: 22px;
+  font-size: 1rem;
 }
 
 /* HUD: no panels. Heavy slanted numbers with a hard black outline and an
@@ -1112,6 +1151,20 @@ body:not(.racing) .race-only {
   color: #fff;
 }
 
+/* What the item does, in a few words beneath its name. */
+.item-does {
+  position: fixed;
+  top: calc(max(18px, env(safe-area-inset-top)) + 98px);
+  right: 30px;
+  font-family: var(--wide);
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 700;
+  text-align: right;
+  text-transform: uppercase;
+  text-shadow: var(--pixel-outline);
+}
+
 .location {
   position: fixed;
   top: max(22px, env(safe-area-inset-top));
@@ -1170,7 +1223,7 @@ body:not(.racing) .race-only {
 .hype {
   position: fixed;
   right: 34px;
-  top: 150px;
+  top: 164px;
   bottom: 250px;
   display: flex;
   flex-direction: column;
@@ -1368,7 +1421,7 @@ body:not(.racing) .race-only {
   }
 }
 
-.hype-ready .pad button[data-touch='hype'] {
+.hype-ready .pads button[data-touch='hype'] {
   background: #ff3f8e;
   animation: hype-rainbow 1.2s linear infinite;
 }
@@ -1828,136 +1881,460 @@ body:not(.touch) .pause-button {
   right: 6px;
 }
 
-/* Touch */
+/* Touch: a pad for the left thumb to slide across, and buttons under the
+   right, Drift the largest and nearest the corner. The race's readings move
+   up out of the way of both hands. */
 
 .touch-controls {
   display: none;
 }
 
-.touch .hud:not([hidden]) ~ .touch-controls {
-  display: flex;
+.touch[data-mode='countdown'] .touch-controls,
+.touch[data-mode='race'] .touch-controls,
+.touch[data-mode='free'] .touch-controls {
+  --big: min(92px, 23vw);
+  --small: min(64px, 16vw);
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
   justify-content: space-between;
-  padding: 0 14px;
+  align-items: flex-end;
   pointer-events: none;
 }
 
-.pad {
-  display: flex;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.pad button {
-  width: 74px;
-  height: 74px;
+.steer,
+.pads button {
   font-family: var(--display);
   font-stretch: 125%;
   font-weight: 900;
-  font-size: 1.3rem;
   font-style: italic;
   text-transform: uppercase;
   color: #fff;
   background: rgba(20, 36, 65, 0.7);
   border: 3px solid var(--ink);
-  border-radius: 50%;
   box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(255, 255, 255, 0.3);
   pointer-events: auto;
   touch-action: none;
 }
 
-.pad button.small {
-  width: 58px;
-  height: 58px;
-  font-size: 0.95rem;
+.steer {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(178px, 45vw);
+  height: var(--big);
+  overflow: hidden;
+  font-size: 1.7rem;
+  font-style: normal;
+  border-radius: 999px;
 }
 
-.pad button[data-touch='drift'] {
+/* Reaches past its drawn edges, for a thumb that isn't looking. */
+.steer::after {
+  content: '';
+  position: absolute;
+  inset: -24px;
+}
+
+.steer span {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.steer span:first-child {
+  border-right: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.steer[data-steer='left'] span:first-child,
+.steer[data-steer='right'] span:nth-child(2),
+.pads button.down {
+  background: var(--select);
+}
+
+.pads {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 10px;
+  place-items: center;
+}
+
+.pads button {
+  width: var(--big);
+  height: var(--big);
+  padding: 0;
+  font-size: 1.15rem;
+  border-radius: 50%;
+}
+
+.pads button.small {
+  width: var(--small);
+  height: var(--small);
+  font-size: 0.8rem;
+}
+
+.pads button[data-touch='drift'] {
   color: var(--label);
   border-color: var(--label);
 }
 
-.pad button.down {
+.pads button[data-touch='drift'].down {
+  color: #fff;
+}
+
+/* Each keeps its place, even in free drive, which has no items. */
+.pads button[data-touch='hype'] {
+  grid-area: 1 / 1;
+}
+
+.pads button[data-touch='item'] {
+  grid-area: 1 / 2;
+}
+
+.pads button[data-touch='down'] {
+  grid-area: 2 / 1;
+}
+
+.pads button[data-touch='drift'] {
+  grid-area: 2 / 2;
+}
+
+/* Hype and Item stay dim until there's something for them to do. */
+.pads button[data-touch='hype'],
+.pads button[data-touch='item'] {
+  opacity: 0.45;
+}
+
+.has-item .pads button[data-touch='item'],
+.hype-ready .pads button[data-touch='hype'] {
+  opacity: 1;
+  border-color: #fff;
+}
+
+.has-item .pads button[data-touch='item'] {
   background: var(--select);
 }
 
 .touch .pos {
+  left: max(16px, env(safe-area-inset-left));
   font-size: 3rem;
 }
 
 .touch .lap {
-  font-size: 2.2rem;
-}
-
-.touch .progress {
-  left: 34px;
-  top: 104px;
-  bottom: 330px;
-}
-
-.touch .tricks {
-  bottom: 150px;
-}
-
-.touch .item {
-  top: calc(max(18px, env(safe-area-inset-top)) + 50px);
-  font-size: 1.3rem;
-}
-
-.touch .readout {
-  bottom: 120px;
-}
-
-.touch .readout .speed b {
-  font-size: 2.8rem;
-}
-
-.touch .readout .clock {
+  right: max(66px, calc(env(safe-area-inset-right) + 52px));
   font-size: 2rem;
 }
 
-.touch .hype {
-  right: 14px;
-  top: 140px;
-  bottom: 330px;
-  width: 34px;
+.touch .pause-button,
+.touch:not(.racing) .pause-button {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  width: 48px;
+  height: 48px;
+}
+
+.touch .item {
+  top: calc(max(16px, env(safe-area-inset-top)) + 44px);
+  right: max(18px, env(safe-area-inset-right));
+  font-size: 1.15rem;
+}
+
+.touch .item-does {
+  top: calc(max(16px, env(safe-area-inset-top)) + 70px);
+  right: max(18px, env(safe-area-inset-right));
+  max-width: 46vw;
+  line-height: 1.2;
+}
+
+.touch .progress {
+  display: none;
+}
+
+.touch .readout {
+  top: calc(max(16px, env(safe-area-inset-top)) + 54px);
+  bottom: auto;
+  left: max(16px, env(safe-area-inset-left));
+}
+
+.touch .readout .speed b {
+  font-size: 1.9rem;
+}
+
+.touch .readout .clock {
+  font-size: 1.4rem;
 }
 
 .touch .minimap {
-  right: 6px;
-  bottom: 110px;
-  width: 130px;
-  height: 130px;
+  right: auto;
+  bottom: auto;
+  top: calc(max(16px, env(safe-area-inset-top)) + 118px);
+  left: max(8px, env(safe-area-inset-left));
+  width: 108px;
+  height: 108px;
+}
+
+.touch .hype {
+  right: max(16px, env(safe-area-inset-right));
+  top: calc(max(16px, env(safe-area-inset-top)) + 112px);
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + min(92px, 23vw) + min(64px, 16vw) + 44px);
+  width: 30px;
+  max-height: 260px;
+}
+
+.touch .hint {
+  top: auto;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + min(92px, 23vw) + min(64px, 16vw) + 28px);
+  width: max-content;
+  max-width: min(94vw, 30em);
+  padding: 8px 18px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.touch .tricks {
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + min(92px, 23vw) + min(64px, 16vw) + 84px);
+}
+
+.touch .tricks .points {
+  font-size: 2rem;
 }
 
 .touch .ticker {
-  top: 52%;
+  top: 42%;
+  font-size: 1.1rem;
+  -webkit-text-stroke-width: 3px;
 }
 
 .touch .location {
   display: none;
 }
 
-.touch .pause-button {
-  top: calc(max(18px, env(safe-area-inset-top)) + 84px);
+.touch .wrong-way {
+  font-size: 2.2rem;
 }
 
-/* Narrow screens: one column on the menus. */
-@media (max-width: 760px) {
-  .menu-screen {
-    padding: 34px 20px 24px;
+.touch .lights {
+  top: 190px;
+}
+
+/* Behind a menu, the race's readings would only clutter a small screen. */
+.touch:is([data-mode='paused'], [data-mode='results']) .hud {
+  visibility: hidden;
+}
+
+/* A phone on its side: short, so everything hugs the top and the corners. */
+@media (max-height: 480px) {
+  .touch .minimap {
+    top: calc(max(16px, env(safe-area-inset-top)) + 104px);
+    width: 96px;
+    height: 96px;
   }
 
-  .preview,
-  .pause-keys,
-  .help {
-    display: none;
+  /* Beside the buttons, the right edge being too short for it. */
+  .touch .hype {
+    top: auto;
+    right: calc(max(14px, env(safe-area-inset-right)) + min(92px, 23vw) + min(64px, 16vw) + 24px);
+    bottom: max(20px, env(safe-area-inset-bottom));
+    width: 26px;
+    height: 150px;
+  }
+
+  .touch .hint {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-width: calc(100vw - 460px);
+  }
+
+  .touch .tricks {
+    bottom: 78px;
+  }
+
+  .touch .lights {
+    top: 70px;
+  }
+
+  .lights span {
+    width: 30px;
+    height: 30px;
+  }
+
+  .touch .flyin {
+    top: 22%;
+  }
+}
+
+/* Small screens: the menu alone, its pages opening over it. */
+@media (max-width: 760px), (max-height: 480px) {
+  .menu-screen {
+    padding: max(22px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 24px max(20px, env(safe-area-inset-left));
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+
+  .menu-screen button {
+    touch-action: manipulation;
   }
 
   .heading {
-    margin-bottom: 24px;
+    margin-bottom: 20px;
+    font-size: 1.7rem;
+  }
+
+  .menu-list button {
+    min-height: 50px;
+    padding-left: 84px;
+    font-size: 1.5rem;
+  }
+
+  .menu-list button.selected::before {
+    top: 16px;
+  }
+
+  .results {
+    width: 100%;
+  }
+
+  .results li {
+    padding-right: 26px;
+    font-size: 1.05rem;
+  }
+
+  .results li .led {
+    font-size: 0.9rem;
+  }
+
+  .title-screen.docked .logo {
+    top: max(18px, env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+    font-size: 0.18rem;
+  }
+
+  .help,
+  .pause-keys,
+  .preview {
+    display: none;
+  }
+
+  .sheet #preview {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    display: block;
+    width: 100%;
+    padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 28px
+      max(20px, env(safe-area-inset-left));
+    overflow-y: auto;
+    background: var(--grain), #0d1830;
+    box-shadow: none;
+    touch-action: pan-y;
+    animation: appear 150ms var(--ease-out) both;
+  }
+
+  .sheet-back {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: block;
+    margin: 0 0 16px;
+    padding: 12px 24px;
+    font-size: 1.1rem;
+    text-transform: uppercase;
+    background: linear-gradient(180deg, #ffb24a, var(--select) 48%, #c84f00 52%, #ff8a1c);
+    border: 3px solid var(--ink);
+    -webkit-text-stroke: 4px var(--ink);
+    paint-order: stroke fill;
+    touch-action: manipulation;
+  }
+
+  .about .credits dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 760px) and (min-height: 481px) {
+  .pane[data-pane='controls'],
+  .pane[data-pane='tricks'] {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+}
+
+@media (max-height: 480px) {
+  .heading {
+    margin-bottom: 12px;
+    padding-top: 2px;
+    padding-bottom: 4px;
+    font-size: 1.3rem;
+  }
+
+  .menu-list {
+    grid-template-columns: 1fr 1fr;
+    width: min(700px, calc(100% + 70px));
+  }
+
+  .menu-list button {
+    padding: 8px 24px 9px 84px;
+    font-size: 1.2rem;
+  }
+
+  .results {
+    width: min(500px, 100%);
+    margin-bottom: 8px;
+  }
+
+  .results li {
+    margin-bottom: 3px;
+    padding-top: 3px;
+    padding-bottom: 4px;
+  }
+
+  /* The results: the standings on the left, what to do next on the right. */
+  #results:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 26px;
+    align-content: start;
+  }
+
+  #results .heading {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  #results .results {
+    grid-row: 2;
+  }
+
+  #results .menu-list {
+    grid-area: 2 / 2 / span 3;
+    grid-template-columns: 1fr;
+    align-content: start;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  #results .menu-list button {
+    padding-left: 34px;
+  }
+
+  #results .menu-list button.selected::before {
+    left: 12px;
+  }
+
+  #results .best-line {
+    grid-column: 1;
+    margin: 0 0 4px;
+    font-size: 0.9rem;
+  }
+}
+
+@media (max-height: 480px) and (max-width: 700px) {
+  .pane[data-pane='controls'],
+  .pane[data-pane='tricks'] {
+    grid-template-columns: 1fr;
+    gap: 22px;
   }
 }

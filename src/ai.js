@@ -23,6 +23,9 @@ export class Driver {
     this.track = track;
     this.skill = skill;
     this.lane = lane;
+    /** The most it slows down for a player behind, and speeds up after one ahead, as fractions of its speed. */
+    this.wait = 0.1;
+    this.hurry = 0.12;
     this.stuckTime = 0;
     this.itemTimer = 2 + Math.random() * 4;
     this.wobble = Math.random() * 10;
@@ -46,7 +49,7 @@ export class Driver {
     this.wobble += dt * 0.4;
 
     const gap = covered(player.progress, t) - covered(progress, t);
-    kart.power = this.skill * (1 + Math.max(-0.1, Math.min(0.12, gap * CATCH_UP)));
+    kart.power = this.skill * (1 + Math.max(-this.wait, Math.min(this.hurry, gap * CATCH_UP)));
 
     const ahead = Math.round((6 + kart.speed * 0.5) / t.step);
     const i = (progress.index + ahead) % t.count;
