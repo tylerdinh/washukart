@@ -1094,13 +1094,16 @@ function sparkle(k) {
 
 /**
  * Moves the highlight in whichever menu is open with the arrow keys, picks
- * the highlighted entry with Enter, and goes back with Shift.
+ * the highlighted entry with Enter, and goes back with Shift. Left and right
+ * turn the pages of the tricks.
  */
 function navigateMenu() {
   const open = ['options', 'menu', 'results', 'pause'].map($).find((el) => !el.hidden);
   if (!open) return;
   // Shift, the item key, is the back button on every menu, as Esc is.
   const back = consume('item');
+  const turn = (consume('right') ? 1 : 0) - (consume('left') ? 1 : 0);
+  if (turn && open.id === 'menu' && !document.querySelector('.pane[data-pane=tricks]').hidden) turnTricks(turn);
   if (document.body.classList.contains('sheet')) {
     if (back) document.body.classList.remove('sheet');
     return;
@@ -1125,12 +1128,29 @@ function navigateMenu() {
   }
 }
 
+/** Screens with no room for a page beside the menu; the same test as in style.css. */
+const SMALL_SCREEN = window.matchMedia('(max-width: 760px), (max-height: 480px)');
+
 /** Highlights one menu entry, clears its siblings, and shows its preview. */
 function select(button) {
   for (const b of button.parentElement.children) b.classList.toggle('selected', b === button);
   const pane = button.dataset.pane;
   if (!pane) return;
   for (const p of document.querySelectorAll('.preview .pane')) p.hidden = p.dataset.pane !== pane;
+}
+
+/** Shows one page of the tricks, by its tab. */
+function showTricks(tab) {
+  for (const t of document.querySelectorAll('#trick-tabs [data-tab]')) t.setAttribute('aria-pressed', String(t === tab));
+  for (const p of document.querySelectorAll('.pane .trick-page')) p.hidden = p.dataset.page !== tab.dataset.tab;
+}
+
+/** Turns to the next page of the tricks, or with -1 the one before, round past the ends. */
+function turnTricks(by) {
+  const tabs = [...document.querySelectorAll('#trick-tabs [data-tab]')];
+  const i = tabs.findIndex((t) => t.getAttribute('aria-pressed') === 'true');
+  showTricks(tabs[(i + by + tabs.length) % tabs.length]);
+  play('tick');
 }
 
 /** Seconds from the player's finish to the results, to take the moment in. */
@@ -1781,12 +1801,10 @@ function frame(now) {
 window.addEventListener('resize', resize);
 resize();
 initInput();
-// The pause screen shows the controls and tricks too.
-for (const part of document.querySelector('.pane[data-pane=controls]').children) {
-  const copy = part.cloneNode(true);
-  for (const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
-  $('pause-keys').append(copy);
-}
+// The pause screen shows the controls and the grabs too.
+$('pause-keys').prepend(document.querySelector('.pane[data-pane=controls] .column').cloneNode(true));
+$('pause-keys').lastElementChild.append(document.querySelector('.trick-page[data-page=grabs]').cloneNode(true));
+for (const tab of document.querySelectorAll('#trick-tabs [data-tab]')) tab.addEventListener('click', () => showTricks(tab));
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
   button.addEventListener('click', () => select(button));
@@ -1794,6 +1812,7 @@ for (const button of document.querySelectorAll('.menu-list button')) {
 // On a phone, where there's no room beside the menu, these open over it.
 for (const id of ['show-controls', 'show-tricks', 'show-about']) {
   $(id).addEventListener('click', () => {
+    if (!SMALL_SCREEN.matches) return;
     document.body.classList.add('sheet');
     $('preview').scrollTop = 0;
   });

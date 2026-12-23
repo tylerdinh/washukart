@@ -93,12 +93,12 @@
       </div>
       <div class="pane" data-pane="controls" hidden>
         <div class="column">
-          <h3 class="keys-head">Drive</h3>
-          <p class="goal">Finish three laps ahead of the other bears. Drifts and tricks fill the <b>hype</b> meter; full, it sets off a huge boost.</p>
+          <h3 class="keys-head">Controls</h3>
           <dl class="keys keys-only">
             <dt>Drive</dt><dd><kbd class="arrow">↑</kbd><kbd class="arrow">↓</kbd><kbd class="arrow">←</kbd><kbd class="arrow">→</kbd><span class="plus">/</span><kbd>WASD</kbd></dd>
             <dt>Drift</dt><dd>Hold <kbd>Enter</kbd><span class="plus">/</span><kbd>Space</kbd> and steer</dd>
             <dt>Boost</dt><dd>Let go of a drift</dd>
+            <dt>Tricks</dt><dd>Arrows and <kbd>Enter</kbd> in the air</dd>
             <dt>Item</dt><dd><kbd>E</kbd><span class="plus">/</span><kbd>Shift</kbd></dd>
             <dt>Hype</dt><dd><kbd>F</kbd> when full</dd>
             <dt>Stuck</dt><dd><kbd>R</kbd> back on course</dd>
@@ -109,13 +109,29 @@
             <dt>Steer</dt><dd>Slide your left thumb</dd>
             <dt>Drift</dt><dd>Hold <kbd>Drift</kbd> and steer</dd>
             <dt>Boost</dt><dd>Let go of a drift</dd>
+            <dt>Tricks</dt><dd>Slide while in the air</dd>
             <dt>Item</dt><dd>Tap <kbd>Item</kbd> when lit</dd>
             <dt>Hype</dt><dd>Tap <kbd>Hype</kbd> when lit</dd>
           </dl>
         </div>
         <div class="column">
-          <h3 class="keys-head">Tricks <small>in the air</small></h3>
-          <p class="goal">Off a jump, <span class="keys-only">hold an arrow</span><span class="touch-only">slide your thumb</span> to spin or flip, or add <kbd class="act">Enter</kbd> for a grab. <b>Let go before you land.</b></p>
+          <h3 class="keys-head">The race</h3>
+          <p class="goal">Finish three laps ahead of the other bears.</p>
+          <p class="goal"><b>Drift</b> through corners. The longer you hold it, the bigger the boost when you let go.</p>
+          <p class="goal"><b>Tricks</b> off jumps give a boost too, if you let go before you land. The Tricks page lists them all.</p>
+          <p class="goal"><b>Hype</b> builds with every drift and trick. Set it off when the meter is full for a huge boost.</p>
+        </div>
+      </div>
+      <div class="pane" data-pane="tricks" hidden>
+        <div class="trick-tabs" id="trick-tabs">
+          <kbd class="arrow keys-only">←</kbd>
+          <button data-tab="grabs" aria-pressed="true">Grabs</button>
+          <button data-tab="spins" aria-pressed="false">Spins &amp; Flips</button>
+          <button data-tab="hype" aria-pressed="false">Hype Mode</button>
+          <kbd class="arrow keys-only">→</kbd>
+        </div>
+        <div class="trick-page" data-page="grabs">
+          <p class="goal">Off a jump, <span class="keys-only">hold an arrow and <kbd class="act">Enter</kbd></span><span class="touch-only">slide your thumb and hold <kbd class="act">Enter</kbd></span> for a grab. <b>Let go before you land.</b></p>
           <dl class="trick-list">
             <dt>Handstand</dt><dd><kbd class="act">Enter</kbd></dd>
             <dt>Superman</dt><dd><kbd class="arrow">←</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
@@ -123,17 +139,31 @@
             <dt>Lazy Boy</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
             <dt>Heel Clicker</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
             <dt>Nac-Nac</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">→</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
+          </dl>
+          <dl class="trick-list">
             <dt>Cliffhanger</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
             <dt>Cordova</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
             <dt>Rock Solid</dt><dd><kbd class="arrow">↑</kbd><span class="plus">+</span><kbd class="arrow">→</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
+            <dt>Transfer</dt><dd><kbd class="act">Enter</kbd> <kbd class="act">Enter</kbd></dd>
+            <dt>Tweak</dt><dd>hold a grab long</dd>
           </dl>
         </div>
-      </div>
-      <div class="pane" data-pane="tricks" hidden>
-        <p class="note keys-only">Keys with a plus are pressed together; keys side by side, one after another.</p>
-        <p class="note touch-only">In hype mode, any Drift press in the air throws a signature trick for you. Arrows are thumb slides.</p>
-        <div class="column">
-          <h3 class="keys-head">Tricks <small>hype mode</small></h3>
+        <div class="trick-page" data-page="spins" hidden>
+          <p class="goal">Off a jump, <span class="keys-only">hold an arrow</span><span class="touch-only">slide your thumb and hold it</span> to spin or flip. <b>Let go before you land.</b></p>
+          <dl class="trick-list">
+            <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
+            <dt>Backflip</dt><dd><kbd class="arrow">↑</kbd></dd>
+            <dt>Barrel Roll</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+          </dl>
+          <dl class="trick-list">
+            <dt>Cork</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd></dd>
+            <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
+            <dt>Full</dt><dd>trick right up to landing</dd>
+          </dl>
+        </div>
+        <div class="trick-page" data-page="hype" hidden>
+          <p class="goal"><span class="keys-only">In hype mode, tap the arrows in the air, then press <kbd class="act">Enter</kbd>.</span><span class="touch-only">In hype mode, any <kbd class="act">Enter</kbd> press in the air throws one of these for you.</span> <b>Let go before you land.</b></p>
           <dl class="trick-list">
             <dt>Ursa Major</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↑</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Bearsplosion</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd class="act">Enter</kbd></dd>
@@ -142,32 +172,19 @@
             <dt>Polar Star</dt><dd><kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Bearly Hanging</dt><dd><kbd class="arrow">→</kbd> <kbd class="arrow">←</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Handlebear</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">←</kbd> <kbd class="act">Enter</kbd></dd>
+          </dl>
+          <dl class="trick-list">
             <dt>Bear Hug</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">→</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Orbearit</dt><dd><kbd class="arrow">←</kbd> <kbd class="arrow">←</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Teddy Body</dt><dd><kbd class="arrow">→</kbd> <kbd class="arrow">→</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Red Bearon</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">→</kbd> <kbd class="act">Enter</kbd></dd>
-          </dl>
-        </div>
-        <div class="column">
-          <h3 class="keys-head">Tricks <small>ascendant</small></h3>
-          <dl class="trick-list">
             <dt>Unbearable</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">←</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Bear's Den</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">←</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">→</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Salmon Run</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd class="act">Enter</kbd></dd>
           </dl>
-          <h3 class="keys-head">Tricks <small>spins and flips</small></h3>
-          <dl class="trick-list">
-            <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-            <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
-            <dt>Backflip</dt><dd><kbd class="arrow">↑</kbd></dd>
-            <dt>Barrel Roll</dt><dd><kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-            <dt>Tweak</dt><dd>hold a grab long</dd>
-            <dt>Transfer</dt><dd><kbd class="act">Enter</kbd> <kbd class="act">Enter</kbd></dd>
-            <dt>Full</dt><dd>trick right up to landing</dd>
-            <dt>Cork</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd></dd>
-            <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
-          </dl>
         </div>
+        <p class="note keys-only">Keys with a plus are pressed together; keys side by side, one after another.</p>
+        <p class="note touch-only">Arrows are thumb slides. With a plus, do both at once; side by side, one after another.</p>
       </div>
       <div class="pane about" data-pane="options" hidden>
         <p>Rivals: how fast the other bears drive.</p>
@@ -234,7 +251,9 @@
       <button id="pause-options">Options</button>
       <button id="quit">Main Menu</button>
     </nav>
-    <div class="pause-keys" id="pause-keys" aria-label="Controls"></div>
+    <div class="pause-keys" id="pause-keys" aria-label="Controls">
+      <div class="column"><h3 class="keys-head">Tricks <small>in the air</small></h3></div>
+    </div>
   </section>
 
   <section class="menu-screen overlay" id="options" hidden>
