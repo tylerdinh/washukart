@@ -120,7 +120,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
   const groundAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
   // The course set out, whose barriers, ramps and track surface count; null in free drive.
   let active = null;
-  const garage = route && new Garage(route, route.at.garageIn, route.at.garageOut, groundAt);
+  const garage = route && new Garage(route, route.at, groundAt);
   const rec = route && campus.buildings.find((b) => b.n === 'Sumers Recreation Center');
   const pool = rec ? new Pool(route, route.at.poolIn, route.at.poolOut, rec, groundAt) : null;
   if (garage) grids[0].holes = garage.holes;

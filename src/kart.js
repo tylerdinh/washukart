@@ -785,7 +785,7 @@ export class Kart {
     const dx = other.x - this.x;
     const dz = other.z - this.z;
     const d = Math.hypot(dx, dz);
-    if (d >= RADIUS * 2 || d === 0) return false;
+    if (d >= RADIUS * 2 || d === 0 || Math.abs(other.y - this.y) > RADIUS * 2) return false;
     const nx = dx / d;
     const nz = dz / d;
     const push = (RADIUS * 2 - d) / 2;

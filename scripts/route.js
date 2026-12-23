@@ -12,15 +12,20 @@ import {buildTrack} from '../src/race.js';
 
 /**
  * The loop, in order, as [x, z], or [x, z, mark] where a set piece starts or
- * ends. Garage: down the ramp at the foot of Brookings's lawn, round under
- * Tisch Park, and up the garage's real ramp onto Forsyth. Skyway: over
+ * ends. Garage: the East End garage by its two official entrances, the
+ * ramps mapped in OpenStreetMap (ways 846607741 and 846607743), each with
+ * its portal where the parking_entrance node is: in from Forest Park Parkway
+ * at Hoyt Drive, and out to Forsyth at Wrighton Way. Skyway: over
  * Forsyth and Francis Field to the wall of Sumers Recreation Center. Pool:
  * through Sumers to the window in its south-facing wall.
  */
 const POINTS = [
-  [372, -222.5], [388, -220.6], [404, -218.6, 'garageIn'], [422, -216.3], [440, -214], [470, -210], [493, -203.5],
-  [507, -190], [506, -173], [493, -161.5], [472, -160.5], [450, -159.5], [432, -150], [420, -131], [411.5, -107], [407, -85],
-  [402.5, -63], [400, -51, 'garageOut'], [393, -41.5], [378, -37], [358, -37.5, 'liftOff'],
+  [372, -222.5], [388, -223], [404, -225], [419, -228.5], [432, -235], [440, -247.5], [442.7, -265], [443.2, -285],
+  [443.7, -305], [444.2, -325], [444.8, -345], [446.5, -365], [450, -383], [452.5, -399], [448, -413.5], [436, -420.5],
+  [424.5, -414.5], [422, -401], [427.5, -386], [433, -371.4, 'garageIn'], [431.2, -353], [429.2, -335],
+  [427.3, -316.7, 'portalIn'], [426, -298], [429, -278], [439, -258.5], [456, -242], [472, -226], [480, -206], [477, -184],
+  [463, -168], [443, -156], [424.5, -142], [412.5, -122.5], [406.4, -100.1, 'portalOut'], [404.5, -83.5], [402.6, -67],
+  [400.8, -50.8, 'garageOut'], [393, -41.5], [378, -37], [358, -37.5, 'liftOff'],
   [330, -39.3], [298, -43], [240, -50], [180, -57.2], [115, -65], [49, -73], [0, -79], [-60, -86.4],
   [-125, -94.2], [-190, -102], [-260, -111], [-330, -120], [-390, -128], [-440, -139], [-482, -158], [-512, -186],
   [-528, -216], [-536, -244], [-537.5, -264, 'poolIn'],
@@ -45,6 +50,8 @@ const CLEARANCE = 2.2;
 const OPEN = 9;
 /** Samples either side of a wall crossed by a set piece that take its open clearance too. */
 const EASE = 8;
+/** Samples before and after a ramp on which the route is lined up with it. */
+const APPROACH = 26;
 
 const campus = JSON.parse(readFileSync(new URL('../src/campus.json', import.meta.url), 'utf8'));
 
@@ -82,6 +89,14 @@ const nearPassage = (x, z) => passages.some(({p}) => {
 
 const points = POINTS.map(([x, z]) => [x, z]);
 const track = buildTrack(points, 2);
+/** Half the width of a ramp's cutting, with its parapet, in meters. */
+const CUTTING = 7;
+/** @return {number} Distance from a point on the ground to the garage's open ramps. */
+function rampDistance(x, z) {
+  const marks = Object.fromEntries(POINTS.filter((p) => p[2]).map((p) => [p[2], p]));
+  const [a, b, c, d] = ['garageIn', 'portalIn', 'portalOut', 'garageOut'].map((k) => marks[k]);
+  return Math.min(pointToSegment(x, z, a[0], a[1], b[0], b[1]), pointToSegment(x, z, c[0], c[1], d[0], d[1])) - CUTTING;
+}
 const nearest = ([x, z]) => {
   let best = 0;
   for (let i = 1; i < track.count; i++) {
@@ -100,7 +115,9 @@ for (let i = 0; i < track.count; i++) {
     clearance.push(OPEN);
     continue;
   }
-  const d = wallDistance(x, z);
+  // Where it heads into a ramp or out of one, the ramp is the way on, not in the way.
+  const leaving = Math.min(Math.abs(i - at.garageIn), Math.abs(i - at.garageOut)) < APPROACH;
+  const d = Math.min(wallDistance(x, z), leaving ? Infinity : rampDistance(x, z));
   clearance.push(Math.round(Math.min(d, OPEN) * 10) / 10);
   if (d < CLEARANCE && !nearPassage(x, z)) {
     tight++;

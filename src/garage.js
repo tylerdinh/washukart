@@ -1,8 +1,8 @@
 /**
  * @fileoverview The East End garage under Tisch Park, driven through on the
- * Campus Loop: a ramp down at the foot of Brookings's lawn, a hall of pillars
- * and parked cars lit by the park's round skylights, and the garage's real
- * ramp up to Forsyth.
+ * Campus Loop by its two official entrances: down the ramp from Forest Park
+ * Parkway at Hoyt Drive, through a hall of pillars and parked cars lit by the
+ * park's round skylights, and up the ramp to Forsyth at Wrighton Way.
  */
 
 import * as THREE from 'three';
@@ -13,8 +13,8 @@ import {mulberry32} from './rng.js';
 /** How far below the ground the floor lies, and how high the ceiling is over it, in meters. */
 const DEPTH = 6.6;
 const CEILING = 5;
-/** Samples each ramp takes to go down. */
-const RAMP = 25;
+/** How far through a ramp's descent the ceiling starts: the share of its length that ends at the portal. */
+const PORTAL = 0.74;
 /** Half the width of the ramps' cutting, of the drive between the pillars, and of the whole hall. */
 const CUT = 6.6;
 const DRIVE = 6.6;
@@ -25,17 +25,20 @@ const CAR_EVERY = 1.7;
 const LIGHT_EVERY = 11;
 /** A body this far under the ground is in the garage, rather than on the lawn over it. */
 const UNDER = 2;
+/** How far from the route's middle a skylight on the lawn must be, in meters. */
+const ROAD_ROOM = 11;
 /** Height of the parapet round each ramp's cutting. */
 const PARAPET = 0.9;
 
 export class Garage {
   /**
    * @param {!Object} track The campus route.
-   * @param {number} from The sample its way in starts at.
-   * @param {number} to The one its way out ends at.
+   * @param {!Object} at The route's marks: where its way in starts and
+   *     goes under, and where its way out comes up and ends.
    * @param {function(number, number): number} groundAt
    */
-  constructor(track, from, to, groundAt) {
+  constructor(track, at, groundAt) {
+    const [from, to] = [at.garageIn, at.garageOut];
     this.line = new Corridor(track, from, to, HALL);
     this.groundAt = groundAt;
     const n = this.line.length;
@@ -47,17 +50,13 @@ export class Garage {
       for (let k = -reach; k <= reach; k++) sum += ground[s + k];
       return sum / (2 * reach + 1);
     });
+    const [a, b] = [at.portalIn - from, at.portalOut - from];
     const down = (s) => {
-      const u = Math.min(1, Math.min(s, n - s) / RAMP);
+      const u = Math.min(1, s / (a / PORTAL), (n - s) / ((n - b) / PORTAL));
       return u * u * (3 - 2 * u);
     };
     /** @type {!Array<number>} The floor's height at each sample along it. */
     this.floors = smooth.map((g, s) => g - DEPTH * down(s));
-    const roofed = (s) => ground[s] - this.floors[s] > CEILING + 0.5;
-    let a = 0;
-    while (!roofed(a)) a++;
-    let b = n;
-    while (!roofed(b)) b--;
     /** The samples it's under the ground between. */
     this.roof = [a, b];
     /** @type {!Array<!Array<!Array<number>>>} The openings its ramps cut in the ground. */
@@ -155,7 +154,7 @@ export class Garage {
     across(-side - 0.35, side + 0.35, top - PARAPET - 0.6, top, concrete, way * 0.2);
     across(-HALL, -side, y, y + CEILING, wall);
     across(side, HALL, y, y + CEILING, wall);
-    const lintel = new THREE.MeshBasicMaterial({map: signTexture(way > 0 ? 'EAST END GARAGE' : 'EXIT  FORSYTH'),
+    const lintel = new THREE.MeshBasicMaterial({map: signTexture(way > 0 ? 'EAST END GARAGE' : 'EXIT  WRIGHTON WAY'),
       side: THREE.DoubleSide});
     // Read from outside on the way in, and from inside on the way out.
     const [l0, l1] = [4.2, -4.2];
@@ -205,6 +204,16 @@ export class Garage {
     }
   }
 
+  /** @return {boolean} Whether the route passes over a point on the lawn above. */
+  underRoad(x, z) {
+    const t = this.line.track;
+    const {from, length} = this.line;
+    for (let i = 0; i < t.count; i++) {
+      if ((i < from || i > from + length) && Math.hypot(t.x[i] - x, t.z[i] - z) < ROAD_ROOM) return true;
+    }
+    return false;
+  }
+
   /** The park's round skylights: bright in the ceiling, with a shaft of daylight under each, and glass on the lawn above. */
   lights(a, b) {
     const sky = new THREE.MeshBasicMaterial({color: '#e9f6ff'});
@@ -225,6 +234,7 @@ export class Garage {
       add(disc.clone().rotateX(Math.PI / 2), sky, x, y + CEILING - 0.03, z);
       add(new THREE.CylinderGeometry(1.9, 3, CEILING, 20, 1, true), shaft, x, y + CEILING / 2, z);
       add(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), pool, x, y + 0.05, z);
+      if (this.underRoad(x, z)) continue;
       add(new THREE.CylinderGeometry(2.1, 2.1, 0.3, 24), rim, x, lawn, z);
       add(disc.clone().rotateX(-Math.PI / 2), sky, x, lawn + 0.17, z);
     }

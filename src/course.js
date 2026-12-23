@@ -47,6 +47,8 @@ const RAIL = {length: 24, height: 0.55, reach: 0.8, ramp: 7, bevel: 0.8};
  * stacked again.
  */
 const BARRICADE = {halfWidth: 3.2, depth: 0.9, smash: 24, restack: 8};
+/** How far over or under something on the course a kart can be and still touch it: the road crosses over the garage. */
+const SAME_LEVEL = 3;
 /** A kart's radius, for barricade hits. */
 const KART_RADIUS = 1.1;
 /**
@@ -183,8 +185,8 @@ export class Course {
     this.layer.addRamp((x, z) => this.skyway.heightAt(x, z));
     this.group.add(this.skyway.group);
     this.skyway.paintPads(new THREE.MeshBasicMaterial({map: this.padTexture}));
-    for (const {x, z, i} of this.skyway.pads) {
-      this.pads.push({x, z, tx: t.tx[i], tz: t.tz[i]});
+    for (const {x, y, z, i} of this.skyway.pads) {
+      this.pads.push({x, y, z, tx: t.tx[i], tz: t.tz[i]});
       this.taken.push(i);
     }
   }
@@ -265,7 +267,7 @@ export class Course {
       }
       const material = new THREE.MeshLambertMaterial({map: fadeTexture(asphalt.image, (to - from) * t.step, this.half[to - 1] * 2, faded),
         color: TRACK_TINT, transparent: true, depthWrite: false});
-      this.lay(quads, LIFT.track, material, 7, true);
+      this.lay(quads, LIFT.track, material, 7);
       this.layer.paveCourse(quads, Surface.ROAD);
     }
   }
@@ -277,7 +279,7 @@ export class Course {
     const right = this.edge(-1, h);
     const surface = this.strip(left, right, 9, (i) => [0, this.half[i] * 2 / 9]);
     const asphalt = asphaltTexture();
-    this.lay(surface, LIFT.track, new THREE.MeshLambertMaterial({map: asphalt, color: TRACK_TINT}), 7, true);
+    this.lay(surface, LIFT.track, new THREE.MeshLambertMaterial({map: asphalt, color: TRACK_TINT}), 7);
     if (this.sky) this.fadeEnds(left, right, asphalt);
 
     const lines = [];
@@ -287,8 +289,8 @@ export class Course {
       lines.push(...this.strip(edge, this.edge(side, (i) => h(i) - EDGE_LINE), 4, () => [0, 1]));
       curbs.push(...this.strip(edge, this.edge(side, (i) => h(i) + CURB_WIDTH), 3, () => [0, 1]));
     }
-    this.lay(lines, LIFT.line, new THREE.MeshLambertMaterial({color: '#f1f1ec'}), 8, true);
-    this.lay(curbs, LIFT.track, new THREE.MeshLambertMaterial({map: curbTexture()}), 7, true);
+    this.lay(lines, LIFT.line, new THREE.MeshLambertMaterial({color: '#f1f1ec'}), 8);
+    this.lay(curbs, LIFT.track, new THREE.MeshLambertMaterial({map: curbTexture()}), 7);
     this.layer.paveCourse([...surface, ...curbs], Surface.ROAD);
   }
 
@@ -483,7 +485,7 @@ export class Course {
       const offset = (n % 2 ? 1 : -1) * this.half[i] * 0.4;
       const [tx, tz] = [t.tx[i], t.tz[i]];
       const [x, z] = [t.x[i] + tz * offset, t.z[i] - tx * offset];
-      this.springs.push({x, z, tx, tz, pop: this.sky ? SPRING.pop : SPRING.groundPop});
+      this.springs.push({x, y: this.floorAt(x, z), z, tx, tz, pop: this.sky ? SPRING.pop : SPRING.groundPop});
       const corner = (a, b) => [x + a * tx - b * tz, z + a * tz + b * tx];
       const {halfLength: l, halfWidth: w} = SPRING;
       (this.skyway.covers(i) ? aloft : grounded).push(
@@ -582,7 +584,7 @@ export class Course {
     const material = new THREE.MeshBasicMaterial({map: this.padTexture});
     this.lay(this.pads.map((p) => p.corners), LIFT.pad, material, 9, true);
     this.skyway.paintPads(material);
-    for (const {x, z, i} of this.skyway.pads) this.pads.push({x, z, tx: t.tx[i], tz: t.tz[i]});
+    for (const {x, y, z, i} of this.skyway.pads) this.pads.push({x, y, z, tx: t.tx[i], tz: t.tz[i]});
   }
 
   /** Adds a boost pad centered at (x, z), lined up with route sample i. */
@@ -592,7 +594,7 @@ export class Course {
     const corner = (a, b) => [x + a * tx - b * tz, z + a * tz + b * tx];
     const {halfLength: l, halfWidth: w} = PAD;
     const corners = [[...corner(-l, -w), 0, 0], [...corner(l, -w), 1, 0], [...corner(l, w), 1, 1], [...corner(-l, w), 0, 1]];
-    this.pads.push({x, z, tx, tz, corners});
+    this.pads.push({x, y: this.roadAt(i), z, tx, tz, corners});
   }
 
   /**
@@ -767,7 +769,7 @@ export class Course {
     m.rotation.y = -Math.atan2(c.to[1] - c.from[1], c.to[0] - c.from[0]) + (c.dir < 0 ? Math.PI : 0);
     for (const r of racers) {
       const k = r.kart;
-      if (Math.hypot(k.x - x, k.z - z) > CART.reach) continue;
+      if (Math.hypot(k.x - x, k.z - z) > CART.reach || Math.abs(k.y - m.position.y) > SAME_LEVEL) continue;
       if (k.boosting) {
         c.flung = {t: 0, v: new THREE.Vector3(k.vx * 0.8, 13, k.vz * 0.8), spin: 7};
         k.events.push('smash');
@@ -964,7 +966,7 @@ export class Course {
     if (!k.grounded || this.time - (this.springTimes.get(k) ?? -Infinity) < SPRING.again) return;
     for (const p of this.springs) {
       const [dx, dz] = [k.x - p.x, k.z - p.z];
-      if (Math.abs(dx * p.tx + dz * p.tz) > SPRING.halfLength + 0.4) continue;
+      if (Math.abs(k.y - p.y) > SAME_LEVEL || Math.abs(dx * p.tx + dz * p.tz) > SPRING.halfLength + 0.4) continue;
       if (Math.abs(-dx * p.tz + dz * p.tx) > SPRING.halfWidth + 0.4) continue;
       k.vy = p.pop;
       k.grounded = false;
@@ -985,6 +987,7 @@ export class Course {
     const side = -rx * rail.tz + rz * rail.tx;
     if (along < RAIL.ramp - 0.5 || along > RAIL.length || Math.abs(side) > RAIL.reach || k.vy > 3) return;
     const ground = this.floorAt(k.x, k.z);
+    if (k.y < ground - SAME_LEVEL) return;
     if (!k.grindTime && k.y - ground < RAIL.height * 0.8) return;
     k.railFloor = ground + RAIL.height;
     const pull = Math.min(1, dt * 10);
@@ -1025,7 +1028,7 @@ export class Course {
       if (!k.grounded || this.time - (this.padTimes.get(k) ?? -1) < 0.6) continue;
       for (const p of this.pads) {
         const [dx, dz] = [k.x - p.x, k.z - p.z];
-        if (Math.abs(dx * p.tx + dz * p.tz) > PAD.halfLength + 0.4) continue;
+        if (Math.abs(k.y - p.y) > SAME_LEVEL || Math.abs(dx * p.tx + dz * p.tz) > PAD.halfLength + 0.4) continue;
         if (Math.abs(-dx * p.tz + dz * p.tx) > PAD.halfWidth + 0.4) continue;
         k.boost(PAD.boost);
         this.padTimes.set(k, this.time);

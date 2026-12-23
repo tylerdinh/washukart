@@ -685,7 +685,7 @@ export class Skyway {
     this.hoopSides.set(k, last);
   }
 
-  /** @return {{x: number, z: number, i: number}} A boost pad s samples in, drawn on the deck. */
+  /** @return {{x: number, y: number, z: number, i: number}} A boost pad s samples in, drawn on the deck. */
   padAt(s, side = 0) {
     const t = this.track;
     const i = this.sample(s);
@@ -698,7 +698,7 @@ export class Skyway {
     this.padMeshes ||= [];
     this.padMeshes.push(g);
     const center = this.point(s, side, h);
-    return {x: center.x, z: center.z, i};
+    return {x: center.x, y: center.y, z: center.z, i};
   }
 
   /**

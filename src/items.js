@@ -174,6 +174,7 @@ export class Items {
       for (const r of racers) {
         if (r === thing.owner && thing.age < 0.6) continue;
         if (grounded && !r.kart.grounded) continue;
+        if (Math.abs(r.kart.y - thing.y) > REACH_UP) continue;
         if (Math.hypot(r.kart.x - thing.x, r.kart.z - thing.z) < reach) return this.strike(r, onEvent);
       }
       return false;
@@ -305,7 +306,7 @@ export class Items {
       mesh.position.set(x, this.world.heightAt(x, z, k.y) + 0.12, z);
       mesh.quaternion.setFromUnitVectors(UP, this.world.normalAt(x, z));
       this.group.add(mesh);
-      this.slicks.push({mesh, owner: racer, age: 0, x, z});
+      this.slicks.push({mesh, owner: racer, age: 0, x, y: mesh.position.y, z});
     } else if (item === 'couch') {
       for (const old of this.couches.filter((c) => c.owner === racer)) this.remove(this.couches, old);
       const mesh = couchMesh();

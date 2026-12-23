@@ -13,6 +13,8 @@ const KEEP_WITHIN = 260;
 const SPAWN_MIN = 60;
 const RADIUS = 0.6;
 const DOWN_TIME = 3.2;
+/** How far over or under a rider a kart passes clear, in meters. */
+const CLEAR_OF = 3;
 /** How close to the middle of a ramp's cutting a path may pass and still be ridden, in meters. */
 const OPENING = 8;
 
@@ -134,6 +136,8 @@ export class Traffic {
         this.ride(r, dt);
       }
       for (const k of karts) {
+        // One in the garage is under the rider, not in the way.
+        if (Math.abs(k.y - r.y) > CLEAR_OF) continue;
         const dx = r.x - k.x;
         const dz = r.z - k.z;
         if (r.down > 0 || dx * dx + dz * dz > (RADIUS + 1.1) ** 2) continue;
@@ -216,7 +220,8 @@ export class Traffic {
   /** Moves a rider's model, toppled over if it was hit, tumbling if sent flying. */
   draw(r) {
     const m = r.mesh;
-    m.position.set(r.x, this.world.heightAt(r.x, r.z) + (r.flung?.y ?? 0), r.z);
+    r.y = this.world.heightAt(r.x, r.z);
+    m.position.set(r.x, r.y + (r.flung?.y ?? 0), r.z);
     m.rotation.order = 'YXZ';
     if (r.flung) {
       m.rotation.x = r.flung.spin;

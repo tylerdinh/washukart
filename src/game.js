@@ -57,7 +57,7 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
  * doesn't carry over.
  */
 const TRACKS = [
-  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop4', length: 'route-length', bestId: 'best',
+  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop5', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
   {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky4', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
@@ -363,7 +363,12 @@ async function load() {
   // Nothing stands on the track or between it and its barriers, on either course.
   const landing = profileLength(SKY_CIRCUIT.profile) - 14;
   const ground = {count: sky.count - landing, x: sky.x.slice(landing), z: sky.z.slice(landing)};
-  const onTrack = [nearTrack(state.route, halfWidths(state.route), 2.4),
+  // The lawn over the garage keeps its trees.
+  const {at, x, z, count} = state.route;
+  const half = halfWidths(state.route);
+  const open = Array.from({length: count}, (_, i) => i).filter((i) => i < at.portalIn || i > at.portalOut);
+  const pick = (a) => Float32Array.from(open, (i) => a[i]);
+  const onTrack = [nearTrack({count: open.length, x: pick(x), z: pick(z)}, pick(half), 2.4),
     nearTrack(ground, new Float32Array(ground.count).fill(SKY_CIRCUIT.field.half), 2.4)];
   const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z));
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear, state.route);
