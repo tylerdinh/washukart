@@ -59,7 +59,7 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
 const TRACKS = [
   {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop4', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
-  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky2', length: 'sky-length', bestId: 'sky-best',
+  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky3', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
 ];
 /** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
