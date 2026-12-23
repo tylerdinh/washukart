@@ -28,6 +28,8 @@ const BACK = {half: 6.7, lanes: 5};
 const RAMP = {length: 21, over: 2.4, climb: 10.5, hoops: 2};
 /** The window out: how high it is, and half its width. */
 const WINDOW = {height: 5.8, half: 7.2};
+/** How far inside the window a camera starts ducking under its top, in meters. */
+const DOORWAY = 12;
 /** The glass roof: where it starts along the lanes, its length, half its width and its panes' size. */
 const SKYLIGHT = {start: -46, length: 72, half: 12, pane: 4};
 /** Panes break within this many meters of a kart, and are whole again after this many seconds. */
@@ -151,6 +153,20 @@ export class Pool {
   waterAt(x, z) {
     const bottom = this.inside(x, z) ? this.bottomAt(x, z) : null;
     return bottom !== null && bottom < this.water ? this.water : null;
+  }
+
+  /**
+   * @param {number} x
+   * @param {number} z
+   * @param {number} y The height of the kart being followed.
+   * @return {number} How high a camera at (x, z) can go while it's in the hall: the ceiling, or the top of the window
+   *     as it follows a kart out. Infinity outside, or over the roof.
+   */
+  ceilingAt(x, z, y) {
+    if (y > this.roof || !this.inside(x, z)) return Infinity;
+    const {along, across} = this.locate(x, z);
+    const leaving = Math.abs(across - this.exit.across) < WINDOW.half + 2 && along < this.exit.along + DOORWAY;
+    return leaving ? this.deck + WINDOW.height : this.roof - 0.4;
   }
 
   /** Sends karts off the ramp on a steered flight out of the window, to where the road is ready for them. */

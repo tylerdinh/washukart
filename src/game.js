@@ -1393,7 +1393,11 @@ function placeCamera(blend, dt = 0) {
   camera.position.z += (cz - camera.position.z) * blend;
   // Underwater it stays low, under the surface with the kart.
   const lift = k.submerged ? 2.6 : 3.9 + air * 1.4;
+  const before = camera.position.y;
   camera.position.y += (Math.min(Math.max(k.y + lift, floor), ceiling) - camera.position.y) * blend;
+  // The camera trails its mark, so what's over it now counts too: ducked under at once, or, if it's well above, dropped to.
+  const room = state.world.ceilingAt(camera.position.x, camera.position.z, k.y) - 0.5;
+  if (camera.position.y > room) camera.position.y = Math.max(room, Math.min(camera.position.y, before - DUCK * dt));
   state.shake = Math.max(0, state.shake - dt * 2.2);
   const jolt = state.shake * state.shake;
   // Look ahead along the camera's own heading, so a drifting kart stays
@@ -1407,6 +1411,9 @@ function placeCamera(blend, dt = 0) {
   camera.fov += (fov - camera.fov) * Math.min(1, blend * 2);
   camera.updateProjectionMatrix();
 }
+
+/** How fast the camera drops to get under a ceiling it's above, in m/s. */
+const DUCK = 25;
 
 /** How close a rival comes to the camera, in meters, before it's hidden rather than block the view. */
 const IN_THE_WAY = 4.2;

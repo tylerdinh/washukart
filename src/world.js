@@ -179,7 +179,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
     /** @return {?number} The water's surface over (x, z), or null where there's none to sink in. */
     waterAt: (x, z) => pool?.waterAt(x, z) ?? null,
     /** @return {number} The height of whatever's over a body at (x, y, z), if it's under cover. */
-    ceilingAt: (x, z, y) => garage?.ceilingAt(x, z, y) ?? Infinity,
+    ceilingAt: (x, z, y) => Math.min(garage?.ceilingAt(x, z, y) ?? Infinity, pool?.ceilingAt(x, z, y) ?? Infinity),
     /** @return {number} The ground's height, ignoring the race course's ramps. */
     groundAt,
     /** @return {number} The ground's rise per meter in a unit direction. */

@@ -18,6 +18,8 @@ const RAIL_STOP = DECK_EDGE - 1.1;
 const FALL_REACH = 30;
 /** How fast a kart in the air is turned onto the deck's line, in radians a second. */
 const GUIDE = 0.6;
+/** Seconds after touching a rail that a kart keeps turning to run along it. */
+const RAIL_TURN = 0.18;
 const DECK_THICKNESS = 0.35;
 /**
  * How far the deck is drawn above the height karts ride at: a hair, but where
@@ -457,6 +459,8 @@ export class Skyway {
     if (out > 0) {
       k.vx -= 1.3 * out * nx;
       k.vz -= 1.3 * out * nz;
+      // As off any wall, the kart turns to run along it rather than sticking.
+      k.wall = {nx: -nx, nz: -nz, time: RAIL_TURN};
       if (out > 6) k.events.push('bonk');
     }
   }
