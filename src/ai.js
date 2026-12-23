@@ -11,6 +11,9 @@ import {covered} from './race.js';
 /** How the AI's top speed bends toward the player's distance, per meter of gap. */
 const CATCH_UP = 1 / 160;
 
+/** Samples past a one-way course's finish that drivers start to pull up. */
+const STOP_AFTER = 16;
+
 export class Driver {
   /**
    * @param {!Object} racer The racer this drives: {kart, progress, item}.
@@ -52,7 +55,7 @@ export class Driver {
     kart.power = this.skill * (1 + Math.max(-this.wait, Math.min(this.hurry, gap * CATCH_UP)));
 
     const ahead = Math.round((6 + kart.speed * 0.5) / t.step);
-    const i = (progress.index + ahead) % t.count;
+    const i = t.open ? Math.min(t.count - 1, progress.index + ahead) : (progress.index + ahead) % t.count;
     // Each driver drifts slowly around its own lane, so the pack spreads out,
     // closing to the middle where the route passes close to a wall.
     const room = t.clearance ? Math.min(1, Math.max(0, (t.clearance[i] - 2.6) / 2)) : 1;
@@ -75,7 +78,11 @@ export class Driver {
     if (Math.abs(diff) > 0.55 && kart.speed > 14) throttle = 0;
     if (Math.abs(diff) > 1.0 && kart.speed > 8) throttle = -0.6;
 
-    this.stuckTime = kart.speed < 1.5 ? this.stuckTime + dt : 0;
+    // At the end of a one-way course there's nothing left but to stop.
+    const over = t.open && progress.index > t.finish + STOP_AFTER;
+    if (over) throttle = kart.speed > 1 ? -1 : 0;
+
+    this.stuckTime = !over && kart.speed < 1.5 ? this.stuckTime + dt : 0;
     const respawn = this.stuckTime > 1.6 || distance > 28;
     if (respawn) this.stuckTime = 0;
 

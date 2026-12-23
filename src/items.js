@@ -46,6 +46,9 @@ const SLICK_LIFE = 30;
 const COUCH_LIFE = 15;
 /** Seconds of boost from the Olympic Torch, untouchable throughout. */
 const TORCH_TIME = 3;
+/** How far over or under a box a kart can be and still take it, in meters. */
+const REACH_UP = 3;
+
 /** Seconds Forest's Roar's shockwave takes to spread, and how far it spreads, for show. */
 const ROAR_TIME = 0.7;
 const ROAR_REACH = 30;
@@ -83,9 +86,10 @@ export class Items {
         const halo = new THREE.Sprite(glow);
         halo.scale.setScalar(2.8);
         mesh.add(halo);
-        mesh.position.set(x, world.heightAt(x, z) + 1.3, z);
+        const y = world.heightAt(x, z, track.floor[i]) + 1.3;
+        mesh.position.set(x, y, z);
         this.group.add(mesh);
-        this.tokens.push({mesh, box, x, z, hiddenFor: 0, phase: Math.random() * 6});
+        this.tokens.push({mesh, box, x, y, z, hiddenFor: 0, phase: Math.random() * 6});
       }
     }
     this.flame = new THREE.SpriteMaterial({map: glowTexture(), color: '#ff9a3c', blending: THREE.AdditiveBlending,
@@ -153,10 +157,10 @@ export class Items {
         continue;
       }
       t.box.rotation.y = this.time * 1.6 + t.phase;
-      t.mesh.position.y = this.world.heightAt(t.x, t.z) + 1.3 + Math.sin(this.time * 2 + t.phase) * 0.15;
+      t.mesh.position.y = t.y + Math.sin(this.time * 2 + t.phase) * 0.15;
       for (const [place, r] of racers.entries()) {
         if (r.item || r.finishTime != null) continue;
-        if (Math.hypot(r.kart.x - t.x, r.kart.z - t.z) > 1.9) continue;
+        if (Math.hypot(r.kart.x - t.x, r.kart.z - t.z) > 1.9 || Math.abs(r.kart.y - t.y) > REACH_UP) continue;
         r.item = roll(place / Math.max(1, racers.length - 1));
         r.uses = ITEMS[r.item].uses;
         t.hiddenFor = TOKEN_RESPAWN;
@@ -178,7 +182,7 @@ export class Items {
     for (const leg of [...this.legs]) {
       leg.age += dt;
       this.fly(leg, dt);
-      leg.mesh.position.set(leg.x, this.world.heightAt(leg.x, leg.z) + 0.8, leg.z);
+      leg.mesh.position.set(leg.x, leg.y + 0.8, leg.z);
       leg.mesh.rotation.y += dt * 14;
       if (leg.age > LEG_LIFE || hitWhoever(leg, 1.6)) this.remove(this.legs, leg);
     }
@@ -198,7 +202,7 @@ export class Items {
       }
       this.fly(bunny, dt);
       const hop = Math.abs(Math.sin(bunny.age * 9)) * 0.9;
-      bunny.mesh.position.set(bunny.x, this.world.heightAt(bunny.x, bunny.z) + 0.35 + hop, bunny.z);
+      bunny.mesh.position.set(bunny.x, bunny.y + 0.35 + hop, bunny.z);
       bunny.mesh.rotation.y = -Math.atan2(bunny.vz, bunny.vx);
       if (bunny.age > BUNNY_LIFE || hitWhoever(bunny, 1.7)) this.remove(this.bunnies, bunny);
     }
@@ -256,6 +260,7 @@ export class Items {
   fly(thing, dt) {
     thing.x += thing.vx * dt;
     thing.z += thing.vz * dt;
+    thing.y = this.world.heightAt(thing.x, thing.z, thing.y);
     const hit = this.world.collide(thing, 0.4);
     if (hit) {
       const into = thing.vx * hit.nx + thing.vz * hit.nz;
@@ -283,7 +288,7 @@ export class Items {
     const launch = (mesh, speed) => {
       this.group.add(mesh);
       const v = speed + Math.max(0, k.forwardSpeed);
-      return {mesh, owner: racer, age: 0, x: k.x + fx * 3, z: k.z + fz * 3, vx: fx * v, vz: fz * v};
+      return {mesh, owner: racer, age: 0, x: k.x + fx * 3, y: k.y, z: k.z + fz * 3, vx: fx * v, vz: fz * v};
     };
     if (item === 'boba') {
       k.boost(BOBA_BOOST);
@@ -297,7 +302,7 @@ export class Items {
       const x = k.x - fx * 3.2;
       const z = k.z - fz * 3.2;
       const mesh = slickMesh();
-      mesh.position.set(x, this.world.heightAt(x, z) + 0.12, z);
+      mesh.position.set(x, this.world.heightAt(x, z, k.y) + 0.12, z);
       mesh.quaternion.setFromUnitVectors(UP, this.world.normalAt(x, z));
       this.group.add(mesh);
       this.slicks.push({mesh, owner: racer, age: 0, x, z});

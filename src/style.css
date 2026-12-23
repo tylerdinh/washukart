@@ -1224,6 +1224,11 @@ body:not(.racing) .race-only {
   height: 220px;
 }
 
+/* A one-way course has no laps to count. */
+.one-way .lap {
+  display: none;
+}
+
 /* Hype meter: a tall stack of chevron cells up the right edge, yellow at
    the bottom through orange to red at the top. Full, the cells flash while
    hype mode drains them. */

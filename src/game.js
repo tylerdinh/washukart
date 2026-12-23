@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
 import {Rescue, edgeNudge, landsWithin} from './assist.js';
-import {play, setEffects, setEngine, setScreech, sleepAudio, startAudio} from './audio.js';
+import {play, setEffects, setEngine, setMuffled, setScreech, sleepAudio, startAudio} from './audio.js';
 import {Course} from './course.js';
 import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
 import {ITEMS, Items} from './items.js';
@@ -15,13 +15,13 @@ import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
 import {duckMusic, musicPlaying, playMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
-import {SKY_CIRCUIT, advanceProgress, buildTrack, fitProfile, formatTime, halfWidths, nearTrack, ordinal,
-  shortcutsOf, skyCircuitPoints, standings} from './race.js';
+import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, nearTrack, ordinal, profileLength,
+  raceLength, shortcutsOf, standings} from './race.js';
 import {load as recall, save} from './storage.js';
 import {Terrain} from './terrain.js';
 import {GRABS, GRADES} from './tricks.js';
 import {Traffic} from './traffic.js';
-import {buildSky, buildWorld} from './world.js';
+import {SUNSET_DIRECTION, buildSky, buildWorld} from './world.js';
 
 /** Rendered height in pixels, as on a PS2; the canvas is scaled up smoothly. Held upright, a phone's width is set instead. */
 const RENDER_HEIGHT = 480;
@@ -35,7 +35,6 @@ const SLOW = {frame: 1 / 40, over: 90, shrink: 0.8, least: 0.5};
 const HAZE = '#d3e3ea';
 const SUN_DIRECTION = new THREE.Vector3(0.45, 0.55, 0.7);
 const STEP = 1 / 120;
-const LAPS = 3;
 const COUNTDOWN = 3;
 /**
  * How good the CPU drivers are at each difficulty: their top speeds relative to
@@ -53,17 +52,26 @@ const GRID_SLOTS = [3, 0, 1, 2, 4];
 /** In front of Brookings Hall, facing west through its arch. */
 const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
 /**
- * The courses: each one's name, and where its best time is kept, named for
- * the layout so a best on an earlier one doesn't carry over.
+ * The courses: each one's name, how many laps a race on it runs, and where
+ * its best time is kept, named for the layout so a best on an earlier one
+ * doesn't carry over.
  */
 const TRACKS = [
-  {id: 'loop', name: 'Campus Loop', best: 'washukart.best.loop3', length: 'route-length', bestId: 'best',
+  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop4', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
-  {id: 'sky', name: 'Sky Circuit', best: 'washukart.best.sky1', length: 'sky-length', bestId: 'sky-best',
+  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky2', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
 ];
 /** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
 const SKY_ROOM = 20;
+/** The stretch of the Sky Circuit, in samples, over which day turns to sunset. */
+const DUSK = {from: 560, to: 1040};
+/** How far off things fade into the haze: by day, and underwater, where it's blue. */
+const FOG = {near: 90, far: 620, under: {color: '#1b86b8', near: 6, far: 75}};
+/** Colors of the haze and the light at sunset. */
+const EVENING = {haze: '#e59a72', sun: '#ff9d5c', sky: '#e0b6cf', ground: '#8c6f78'};
+/** How long the player's view slows as glass shatters round them, in real seconds. */
+const SHATTER_SLOWMO = 0.4;
 
 const $ = (id) => document.getElementById(id);
 
@@ -90,7 +98,7 @@ const renderer = startRenderer();
 renderer.setPixelRatio(1);
 const post = new Post(renderer);
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(HAZE, 90, 620);
+scene.fog = new THREE.Fog(HAZE, FOG.near, FOG.far);
 const camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.3, 1500);
 const sky = buildSky(SUN_DIRECTION);
 scene.add(sky);
@@ -100,7 +108,8 @@ const ROULETTE = 1.1;
 /** Before "Go", the window in which pressing the gas earns a rocket start. */
 const ROCKET_WINDOW = 1.05;
 
-scene.add(new THREE.HemisphereLight('#dceeff', '#6b7f4a', 1.9));
+const ambient = new THREE.HemisphereLight('#dceeff', '#6b7f4a', 1.9);
+scene.add(ambient);
 const sun = new THREE.DirectionalLight('#fff0d6', 2.3);
 sun.position.copy(SUN_DIRECTION);
 scene.add(sun);
@@ -206,6 +215,10 @@ const state = {
   unlockedAt: -Infinity,
   /** The hint on screen, as HTML. */
   hintShown: '',
+  /** How far day has turned to sunset, 0 to 1, the haze's color for it, and whether the camera is underwater. */
+  dusk: null,
+  haze: new THREE.Color(HAZE),
+  underwater: false,
   /** Real seconds of slow motion left. */
   slowmo: 0,
   /** How far round the chase camera has swung to show a trick, in radians. */
@@ -341,18 +354,22 @@ async function load() {
   await document.fonts.load('80px "Mayro Kart Retro"').catch(() => {});
   state.route = buildTrack(route.points, route.step);
   state.route.clearance = route.clearance;
+  state.route.at = route.at;
   state.route.shortcuts = shortcutsOf(state.route, route.shortcuts || []);
-  // Nothing stands on the track or between it and its barriers.
-  const keepClear = nearTrack(state.route, halfWidths(state.route), 2.4);
-  const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear);
+  const sky = buildTrack(SKY_CIRCUIT.points, 2, true);
+  Object.assign(sky, {line: SKY_CIRCUIT.line, finish: SKY_CIRCUIT.finish, clearance: new Array(sky.count).fill(SKY_ROOM)});
+  const {cut} = SKY_CIRCUIT;
+  sky.shortcuts = shortcutsOf(sky, [[cut.from, cut.to]]);
+  // Nothing stands on the track or between it and its barriers, on either course.
+  const landing = profileLength(SKY_CIRCUIT.profile) - 14;
+  const ground = {count: sky.count - landing, x: sky.x.slice(landing), z: sky.z.slice(landing)};
+  const onTrack = [nearTrack(state.route, halfWidths(state.route), 2.4),
+    nearTrack(ground, new Float32Array(ground.count).fill(7), 2.4)];
+  const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z));
+  const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear, state.route);
   state.world = world;
   scene.add(world.group);
-  const sky = buildTrack(skyCircuitPoints(), 2);
-  sky.clearance = new Array(sky.count).fill(SKY_ROOM);
-  const cut = SKY_CIRCUIT.cut;
-  sky.shortcuts = shortcutsOf(sky, [[cut.from, cut.to]]);
-  const courses = [new Course(state.route, world),
-    new Course(sky, world, {profile: fitProfile(SKY_CIRCUIT.profile, sky.count), cut})];
+  const courses = [new Course(state.route, world), new Course(sky, world, SKY_CIRCUIT)];
   state.tracks = TRACKS.map((track, n) => {
     const route = [state.route, sky][n];
     const course = courses[n];
@@ -393,6 +410,16 @@ async function load() {
   $('about-map').textContent = campus.attribution;
   $('about-terrain').textContent = terrain.attribution.replace(/^Elevation: /, '');
   showBest();
+}
+
+/** How far either side of a shortcut's line nothing may stand, in meters. */
+const SHORTCUT_ROOM = 4;
+
+/** @return {boolean} Whether a point is in the way of a shortcut. */
+function nearLine({ax, az, bx, bz}, x, z) {
+  const [dx, dz] = [bx - ax, bz - az];
+  const t = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz);
+  return t > 0 && t < 1 && Math.hypot(x - ax - dx * t, z - az - dz * t) < SHORTCUT_ROOM;
 }
 
 /**
@@ -516,8 +543,8 @@ function drawPreviews() {
     for (let i = 0; i < t.count; i += 2) {
       d += `${i ? 'L' : 'M'}${((t.x[i] * f.scale + f.ox) * k).toFixed(1)},${((t.z[i] * f.scale + f.oz) * k).toFixed(1)} `;
     }
-    $(track.preview).querySelector('path').setAttribute('d', `${d}Z`);
-    $(track.length).textContent = `${(t.length / 1000).toFixed(1)} km, ${LAPS} laps`;
+    $(track.preview).querySelector('path').setAttribute('d', t.open ? d : `${d}Z`);
+    $(track.length).textContent = `${(raceLength(t, 1) / 1000).toFixed(1)} km, ${t.open ? 'one way' : `${track.laps} laps`}`;
   }
   const c = /** @type {!HTMLCanvasElement} */ ($('campus-preview'));
   const g = c.getContext('2d');
@@ -555,6 +582,7 @@ function enter(mode) {
   $('hud').hidden = false;
   document.body.classList.remove('sheet');
   document.body.classList.toggle('racing', mode !== 'free');
+  setDusk(0);
   clearPresses();
 }
 
@@ -593,16 +621,17 @@ function startRace(course = state.track) {
   // Out first, so karts on a course in the sky settle onto its deck.
   state.course.show(true);
   const t = state.route;
+  document.body.classList.toggle('one-way', t.open);
   state.racers.forEach((r, i) => {
     const slot = GRID_SLOTS[i];
-    const index = t.count - 4 - Math.floor(slot / 2) * 4;
+    const index = (t.line - 4 - Math.floor(slot / 2) * 4 + t.count) % t.count;
     const side = slot % 2 ? 2.1 : -2.1;
     const x = t.x[index] - t.tz[index] * side;
     const z = t.z[index] + t.tx[index] * side;
-    r.kart.reset(x, z, Math.atan2(t.tz[index], t.tx[index]));
+    r.kart.reset(x, z, Math.atan2(t.tz[index], t.tx[index]), t.floor[index]);
     r.kart.settle(STEP, state.world);
     r.kart.mesh.visible = true;
-    Object.assign(r, {progress: {index, lap: -1}, item: null, finishTime: null, offCourse: 0});
+    Object.assign(r, {progress: {index, lap: t.open ? 0 : -1}, item: null, finishTime: null, offCourse: 0});
     if (r.driver) r.driver.stuckTime = 0;
   });
   state.items.group.visible = true;
@@ -650,6 +679,7 @@ function toMenu() {
   duckMusic(false);
   playMusic('menu');
   state.mode = 'menu';
+  setDusk(0);
   for (const id of ['hud', 'results', 'pause', 'options']) $(id).hidden = true;
   // The title stays up behind the menu, its logo gliding into the corner.
   dockLogo(true);
@@ -717,7 +747,7 @@ function watchPlayer(controls, from, racing) {
   const {kart, progress, offCourse} = state.player;
   const {x, z, heading} = kart;
   if (!racing && kart.grounded && kart.speed > TRAIL.speed && state.time - (state.trail.at(-1)?.time ?? -Infinity) > TRAIL.every) {
-    state.trail.push({x, z, heading, time: state.time});
+    state.trail.push({x, y: kart.y, z, heading, time: state.time});
     if (state.trail.length > TRAIL.keep) state.trail.shift();
   }
   const t = state.route;
@@ -741,9 +771,11 @@ const RESPAWN_SPEED = 12;
  */
 function respawn(r) {
   const t = state.route;
-  const i = r.progress.index;
+  // Clear of the very end of a one-way course's deck.
+  const i = Math.max(t.open ? 4 : 0, state.course.skyway.runUp(r.progress.index));
+  r.progress.index = i;
   const {hype} = r.kart;
-  r.kart.reset(t.x[i], t.z[i], Math.atan2(t.tz[i], t.tx[i]));
+  r.kart.reset(t.x[i], t.z[i], Math.atan2(t.tz[i], t.tx[i]), t.floor[i]);
   r.kart.hype = hype;
   // Already rolling, so losing a moment doesn't also cost getting up to speed.
   r.kart.vx = t.tx[i] * RESPAWN_SPEED;
@@ -757,9 +789,9 @@ function rescuePlayer() {
   const k = state.player.kart;
   if (state.mode === 'free') {
     // Back to where it was a few seconds ago, before the trouble.
-    const {x, z, heading} = state.trail[0] || SPAWN;
+    const {x, y, z, heading} = state.trail[0] || SPAWN;
     state.trail = [];
-    k.reset(x, z, heading);
+    k.reset(x, z, heading, y);
     k.settle(STEP, state.world);
   } else {
     respawn(state.player);
@@ -813,8 +845,8 @@ function step(controls) {
     for (const r of state.racers) {
       const lap = r.progress.lap;
       r.offCourse = advanceProgress(state.route, r.progress, r.kart.x, r.kart.z);
-      if (r.isPlayer && r.progress.lap > lap && lap >= 0 && r.progress.lap <= LAPS) completeLap();
-      if (r.progress.lap >= LAPS && r.finishTime == null) finish(r);
+      if (r.isPlayer && r.progress.lap > lap && lap >= 0 && r.progress.lap <= state.track.laps) completeLap();
+      if (r.finishTime == null && finished(r.progress, state.route, state.track.laps)) finish(r);
     }
     state.course.update(STEP, active);
     for (const r of active) {
@@ -857,6 +889,11 @@ function step(controls) {
 /** Seconds before touchdown that the assist lets go of the controls: enough for the rider to get back in the seat. */
 const LET_GO_BEFORE = 0.45;
 
+/** @return {number} The height a kart coming down over (x, z) from y lands at: the ground, a deck, or the water. */
+function landingAt(x, z, y) {
+  return Math.max(state.world.heightAt(x, z, y), state.world.waterAt(x, z) ?? -Infinity);
+}
+
 /**
  * Lets go of a trick for the player in time to land it. Once let go, it
  * stays so until they press again, so the kart comes down square.
@@ -865,7 +902,7 @@ const LET_GO_BEFORE = 0.45;
  * @return {!Object} The controls to use.
  */
 function helpLand(kart, controls) {
-  if (kart.vy > 0 || !landsWithin(kart, AIR_GRAVITY, LET_GO_BEFORE, state.world.heightAt)) return controls;
+  if (kart.vy > 0 || !landsWithin(kart, AIR_GRAVITY, LET_GO_BEFORE, (x, z) => landingAt(x, z, kart.y))) return controls;
   return {...controls, steer: 0, drift: false, throttle: Math.max(0, controls.throttle), dirs: []};
 }
 
@@ -982,6 +1019,15 @@ function playerEvents(events) {
     } else if (e === 'smash') {
       play('smash');
       state.shake = Math.max(state.shake, 0.6);
+    } else if (e === 'glass') {
+      play('glass');
+      buzz(60);
+      state.slowmo = Math.max(state.slowmo, SHATTER_SLOWMO);
+      state.shake = Math.max(state.shake, 0.9);
+    } else if (e === 'splash') {
+      play('splash');
+      splash(k);
+      if (k.submerged) state.shake = Math.max(state.shake, 0.6);
     } else if (e === 'cart') {
       play('bail');
       ticker('Hit the golf cart', true);
@@ -1046,6 +1092,51 @@ function restart(el, text) {
   el.classList.remove('show');
   void el.offsetWidth;
   el.classList.add('show');
+}
+
+/** Throws up a ring of spray where a kart goes into the water or comes out of it. */
+function splash(k) {
+  const y = state.world.waterAt(k.x, k.z) ?? k.y;
+  for (let i = 0; i < 34; i++) {
+    const a = i / 34 * Math.PI * 2;
+    const v = 3 + Math.random() * 5;
+    particles.puff({x: k.x + Math.cos(a), y, z: k.z + Math.sin(a), vx: Math.cos(a) * v + k.vx * 0.3, vy: 5 + Math.random() * 7,
+      vz: Math.sin(a) * v + k.vz * 0.3, gravity: 18, drag: 0.6, life: 0.8 + Math.random() * 0.4, size: 0.4 + Math.random() * 0.4,
+      grow: 0.8, fade: 0.85, color: '#dff6ff'});
+  }
+}
+
+/**
+ * Turns day to sunset.
+ * @param {number} u 0 for day to 1 for the sun going down.
+ */
+function setDusk(u) {
+  if (u === state.dusk) return;
+  state.dusk = u;
+  sky.setSunset(u);
+  const mix = (light, day, evening) => light.lerpColors(new THREE.Color(day), new THREE.Color(evening), u);
+  mix(sun.color, '#fff0d6', EVENING.sun);
+  mix(ambient.color, '#dceeff', EVENING.sky);
+  mix(ambient.groundColor, '#6b7f4a', EVENING.ground);
+  mix(state.haze, HAZE, EVENING.haze);
+  sun.position.copy(SUN_DIRECTION).normalize().lerp(SUNSET_DIRECTION, u * 0.8);
+  scene.fog.color.copy(state.haze);
+}
+
+/** Sets the light for where the player is: evening falling along the Sky Circuit, and the blue of the pool. */
+function setLight() {
+  const {progress, kart} = state.player;
+  if (state.mode === 'race' && state.route.open) {
+    setDusk(THREE.MathUtils.smoothstep(progress.index, DUSK.from, DUSK.to));
+  }
+  const water = state.world.waterAt(camera.position.x, camera.position.z);
+  const under = water != null && camera.position.y < water;
+  if (under !== state.underwater) {
+    state.underwater = under;
+    Object.assign(scene.fog, under ? {near: FOG.under.near, far: FOG.under.far} : {near: FOG.near, far: FOG.far});
+    scene.fog.color.copy(under ? new THREE.Color(FOG.under.color) : state.haze);
+  }
+  setMuffled(kart.submerged && ['race', 'free', 'results'].includes(state.mode));
 }
 
 /** A burst of glitter around a kart as a boost kicks in. */
@@ -1283,7 +1374,7 @@ function placeCamera(blend, dt = 0) {
   // Pull in short of any wall behind the kart, so the camera never ends up
   // inside a building.
   for (let d = 1; d <= back; d += 0.5) {
-    if (state.world.blocked(k.x - Math.cos(yaw) * d, k.z - Math.sin(yaw) * d, 0.6)) {
+    if (state.world.blocked(k.x - Math.cos(yaw) * d, k.z - Math.sin(yaw) * d, 0.6, k.y)) {
       back = Math.max(2, d - 0.6);
       break;
     }
@@ -1291,10 +1382,13 @@ function placeCamera(blend, dt = 0) {
   const cx = k.x - Math.cos(yaw) * back;
   const cz = k.z - Math.sin(yaw) * back;
   // Never dip below the ground behind the kart on a slope.
-  const floor = state.world.heightAt(cx, cz) + 1.2;
+  const floor = state.world.heightAt(cx, cz, k.y) + 1.2;
+  const ceiling = state.world.ceilingAt(cx, cz, k.y) - 0.5;
   camera.position.x += (cx - camera.position.x) * blend;
   camera.position.z += (cz - camera.position.z) * blend;
-  camera.position.y += (Math.max(k.y + 3.9 + air * 1.4, floor) - camera.position.y) * blend;
+  // Underwater it stays low, under the surface with the kart.
+  const lift = k.submerged ? 2.6 : 3.9 + air * 1.4;
+  camera.position.y += (Math.min(Math.max(k.y + lift, floor), ceiling) - camera.position.y) * blend;
   state.shake = Math.max(0, state.shake - dt * 2.2);
   const jolt = state.shake * state.shake;
   // Look ahead along the camera's own heading, so a drifting kart stays
@@ -1450,13 +1544,13 @@ let railHeight = 0;
 
 /** Moves each racer's marker up the progress rail. */
 function drawProgress() {
-  const total = state.route.length * LAPS;
+  const total = raceLength(state.route, state.track.laps);
   const markers = $('progress').children;
   // Hidden on the title screen, the rail measures nothing until a race first shows it.
   if (!railHeight) railHeight = $('progress').clientHeight;
   state.racers.forEach((r, i) => {
     const done = r.finishTime != null ? 1 :
-      Math.min(1, Math.max(0, (r.progress.lap * state.route.count + r.progress.index) * state.route.step / total));
+      Math.min(1, Math.max(0, (r.progress.lap * state.route.count + r.progress.index - state.route.line) * state.route.step / total));
     // Moved by transform rather than bottom, so the rail never relayouts the page.
     markers[i].style.transform = `translateY(calc(50% - ${(done * railHeight).toFixed(1)}px))`;
   });
@@ -1531,7 +1625,8 @@ function drawMinimap() {
     g.lineWidth = width;
     g.strokeStyle = color;
     g.beginPath();
-    for (let i = 0; i <= t.count; i += 2) g.lineTo(...at(t.x[i % t.count], t.z[i % t.count]));
+    for (let i = 0; i < t.count; i += 2) g.lineTo(...at(t.x[i], t.z[i]));
+    if (!t.open) g.closePath();
     g.stroke();
   }
   for (const r of state.racers) {
@@ -1577,16 +1672,17 @@ function updateHud(dt) {
   state.placeTimer -= dt;
   if (state.placeTimer <= 0) {
     state.placeTimer = 0.3;
-    const place = state.world.placeAt(k.x, k.z);
+    const place = state.world.placeAt(k.x, k.z, k.y);
     const el = $('place');
     if (place && el.textContent !== place) el.textContent = place;
     el.classList.toggle('faded', !place);
   }
   if (state.mode !== 'free') {
-    const lap = Math.min(LAPS, Math.max(1, r.progress.lap + 1));
-    $('lap-value').textContent = `${lap}/${LAPS}`;
+    const {laps} = state.track;
+    const lap = Math.min(laps, Math.max(1, r.progress.lap + 1));
+    $('lap-value').textContent = `${lap}/${laps}`;
     if (state.mode === 'race' && lap > state.lastLap) {
-      if (lap === LAPS && state.lastLap) {
+      if (lap === laps && state.lastLap) {
         // A grade still stamped on screen keeps its moment; the news goes in the ticker instead.
         if (stamped()) ticker('Final lap');
         else flash('Final lap', 1.8);
@@ -1757,6 +1853,7 @@ function frame(now) {
   setScreech(running && k.drifting !== 0 && k.grounded, k.driftTier);
   setMusicHype(running && k.hyped);
   particles.setView(camera, renderer.domElement.height);
+  setLight();
   state.world.update(now / 1000);
   sky.position.copy(camera.position);
   post.ghost = ghostTrail(k);

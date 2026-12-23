@@ -30,6 +30,14 @@ const GRAVITY = 22;
 /** Gravity once launched off a jump: floatier, to leave time for tricks. */
 export const AIR_GRAVITY = 12;
 const HOP_SPEED = 3.6;
+/**
+ * Underwater: how much of its top speed and pull a kart keeps, how much of
+ * its speed and fall going in with a splash leaves it, how hard it sinks, in
+ * m/s², and how the water slows that, per second.
+ */
+const WATER = {speed: 0.8, splash: 0.8, plunge: 0.35, sink: 9, drag: 1.6};
+/** How far under the surface a kart's floor must be for it to be underwater. */
+const AWASH = 0.5;
 /** The fastest the ground can lift a kart, in m/s: a ramp at hype speed, with room to spare. */
 const MAX_LIFT = 14;
 /** How fast the ground must be lifting a kart as it leaves it to count as a jump. */
@@ -284,8 +292,16 @@ export class Kart {
    * @param {number} x
    * @param {number} z
    * @param {number} heading
+   * @param {number=} floor The height of the floor to stand on, where
+   *     there's more than one; otherwise the ground.
    */
-  reset(x, z, heading) {
+  reset(x, z, heading, floor = Infinity) {
+    /** Which floor a kart just set down belongs on, until it's settled there. */
+    this.setDown = floor;
+    /** @type {boolean} Whether the kart is underwater. */
+    this.submerged = false;
+    /** @type {boolean} Whether the course is steering the kart's flight. */
+    this.steered = false;
     Object.assign(this, {x, z, heading, vx: 0, vz: 0, y: -100, vy: 0, drifting: 0, driftTime: 0, driftWindow: 0,
       boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, launched: false, lastGround: NaN,
       driftAngle: 0, hype: 0, hypeTime: 0, chain: 0, chainTimer: 0, gestureTime: 0, cheering: false, grindTime: 0,
@@ -398,12 +414,16 @@ export class Kart {
     let lateral = -this.vx * sin + this.vz * cos;
     const grounded = this.grounded;
 
-    const surface = SURFACE_SPEED[this.surface];
+    const surface = SURFACE_SPEED[this.surface] * (this.submerged ? WATER.speed : 1);
     // Wheels in the air can't drive or brake, which leaves down free to pick a trick.
     const powered = grounded || !this.launched;
-    if (this.boosting) {
+    // On a flight steered to its landing, the course sets the speed.
+    const steered = this.steered && this.launched;
+    if (steered) {
+      f = Math.max(f, 0);
+    } else if (this.boosting) {
       // A boost shrugs off most of the grass and dirt.
-      const top = (this.hyped ? HYPE_SPEED : BOOST_SPEED) * Math.max(surface, 0.9) * this.power;
+      const top = (this.hyped ? HYPE_SPEED : BOOST_SPEED) * Math.max(surface, this.submerged ? 0 : 0.9) * this.power;
       f = Math.min(Math.max(f, 0) + BOOST_ACCEL * dt, top);
     } else if (powered) {
       const top = MAX_SPEED * surface * this.power;
@@ -419,9 +439,9 @@ export class Kart {
         f -= Math.sign(f) * Math.min(Math.abs(f), COAST_DRAG * dt);
       }
     }
-    if (spinning) f *= Math.exp(-2.5 * dt);
+    if (spinning && !steered) f *= Math.exp(-2.5 * dt);
     // Hills pull the kart along their slope.
-    if (grounded) f -= 9.8 * 0.7 * world.slope(this.x, this.z, cos, sin) * dt;
+    if (grounded) f -= 9.8 * 0.7 * world.slope(this.x, this.z, cos, sin, this.y) * dt;
 
     this.updateDrift(dt, input, steerIn, f, spinning);
 
@@ -449,7 +469,7 @@ export class Kart {
       // The back steps out: the kart slides toward the outside of the turn.
       const target = this.drifting * f * DRIFT_SLIDE.share;
       lateral += (target - lateral) * (1 - Math.exp(-DRIFT_SLIDE.settle * dt));
-    } else {
+    } else if (!steered) {
       lateral *= Math.exp(-GRIP * dt);
     }
     const nc = Math.cos(this.heading);
@@ -479,7 +499,7 @@ export class Kart {
 
     let impact = 0;
     // Boosting, trees in the way go flying instead of stopping the kart.
-    if (this.boosting && world.smash(this.x, this.z, RADIUS, this.vx, this.vz)) this.events.push('smash');
+    if (this.boosting && world.smash(this.x, this.z, RADIUS, this.vx, this.vz, this.y)) this.events.push('smash');
     const hit = world.collide(this, RADIUS);
     if (hit) {
       const into = this.vx * hit.nx + this.vz * hit.nz;
@@ -665,6 +685,11 @@ export class Kart {
           size: 0.7, grow: -0.4, color: Math.random() < 0.5 ? '#ffb347' : '#ff6a2a'});
       }
     }
+    if (this.submerged && Math.random() < 0.5) {
+      const [x, y, z] = at(-1.2, (Math.random() - 0.5) * 1.4, 0.5);
+      p.puff({x, y, z, vx: this.vx * 0.3, vy: 2.5 + Math.random() * 2, vz: this.vz * 0.3, drag: 1, life: 0.9, size: 0.16,
+        grow: 0.3, fade: 0.8, color: '#e6fbff'});
+    }
     const dust = DUST[this.surface];
     if (dust && this.grounded && Math.abs(f) > 7 && Math.random() < Math.abs(f) * dt * 1.6) {
       const [x, y, z] = at(-0.8, (Math.random() < 0.5 ? -1 : 1) * 0.8, 0.2);
@@ -684,17 +709,40 @@ export class Kart {
   }
 
   /**
+   * Goes into the water with a splash, which lands any jump and takes some
+   * speed, or comes out of it.
+   */
+  wade(world, y) {
+    const water = world.waterAt(this.x, this.z);
+    const under = water != null && y < water - AWASH;
+    if (under === this.submerged) return;
+    this.submerged = under;
+    this.events.push('splash');
+    if (!under || this.grounded) return;
+    this.vx *= WATER.splash;
+    this.vz *= WATER.splash;
+    this.vy *= WATER.plunge;
+    if (this.launched) this.land();
+    this.launched = false;
+  }
+
+  /**
    * Moves the kart up and down with the ground. A grounded kart carries the
    * ground's vertical speed, so cresting a rise fast enough lifts it into
    * the air until gravity brings it back.
    */
   settle(dt, world) {
-    const ground = Math.max(world.heightAt(this.x, this.z), this.railFloor ?? -Infinity);
+    const fresh = Number.isNaN(this.lastGround);
+    const ground = Math.max(world.heightAt(this.x, this.z, fresh ? this.setDown : this.y), this.railFloor ?? -Infinity);
     this.railFloor = null;
+    this.wade(world, fresh ? ground : this.y);
     // Capped, so a sudden step in the ground can't fling the kart skyward.
     const followSpeed = Number.isNaN(this.lastGround) ? 0 : Math.min(MAX_LIFT, (ground - this.lastGround) / dt);
-    this.lastGround = ground;
-    this.vy -= (this.launched ? AIR_GRAVITY : GRAVITY) * dt;
+    // A kart over the pool levels off for the water, not for the bottom.
+    const water = this.submerged ? null : world.waterAt(this.x, this.z);
+    this.lastGround = Math.max(ground, water ?? -Infinity);
+    if (this.submerged) this.vy = (this.vy - WATER.sink * dt) * Math.exp(-WATER.drag * dt);
+    else this.vy -= (this.launched ? AIR_GRAVITY : GRAVITY) * dt;
     this.y += this.vy * dt;
     // Small dips are followed rather than flown over.
     const stick = this.grounded && this.y - ground < 0.06;
@@ -724,8 +772,8 @@ export class Kart {
     const cos = Math.cos(this.heading);
     const sin = Math.sin(this.heading);
     const k = Math.min(1, dt * 10);
-    this.pitch += (Math.atan(world.slope(this.x, this.z, cos, sin)) - this.pitch) * k;
-    this.roll += (Math.atan(world.slope(this.x, this.z, -sin, cos)) - this.roll) * k;
+    this.pitch += (Math.atan(world.slope(this.x, this.z, cos, sin, this.y)) - this.pitch) * k;
+    this.roll += (Math.atan(world.slope(this.x, this.z, -sin, cos, this.y)) - this.roll) * k;
   }
 
   /**

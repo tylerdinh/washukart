@@ -90,9 +90,10 @@ class Bin {
  * @param {{add: function(number, number, number, number)}} walls Collision.
  * @param {function(number, number): number} heightAt Ground height.
  * @param {function(): number} rng
+ * @param {?Object=} pool The Pool, whose building takes a hole in its roof and a window out.
  * @return {!THREE.Group}
  */
-export function buildBuildings(buildings, passages, walls, heightAt, rng) {
+export function buildBuildings(buildings, passages, walls, heightAt, rng, pool = null) {
   const bins = {
     granite: new Bin(), brickRed: new Bin(), brickTan: new Bin(), brickWhite: new Bin(),
     granitePlain: new Bin(), brickRedPlain: new Bin(), brickTanPlain: new Bin(), brickWhitePlain: new Bin(),
@@ -148,8 +149,9 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
     const floorHeight = (bandStart - plinthTop) / floors;
     const color = tiny ? new THREE.Color('#b9b4aa') : modern ? white : tint;
 
-    walk(ring, passages, (ax, az, bx, bz, s0, s1, arched, u, len) => {
-      const bottom = arched ? heightAt((ax + bx) / 2, (az + bz) / 2) + ARCH_HEIGHT : base;
+    const pooled = pool?.building === b ? pool.window : null;
+    walk(ring, pooled ? [pooled] : passages, (ax, az, bx, bz, s0, s1, arched, u, len) => {
+      const bottom = pooled && arched ? pooled.head : arched ? heightAt((ax + bx) / 2, (az + bz) / 2) + ARCH_HEIGHT : base;
       // Whole window bays across each wall, restarting at every corner.
       const bays = len >= MIN_BAY ? Math.max(1, Math.round(len / BAY)) : 0;
       const quad = (bin, y0, y1, u0, u1, v0, v1, c) => {
@@ -157,6 +159,7 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
       };
       const plain = (bin, y0, y1, c) => quad(bin, y0, y1, (u + s0) / PLAIN_TILE, (u + s1) / PLAIN_TILE,
           (y0 - base) / PLAIN_TILE, (y1 - base) / PLAIN_TILE, c);
+      if (pooled && arched) plain(plainBin, base, pooled.sill, color);
       plain(plainBin, bottom, Math.min(plinthTop, bandStart), color);
       const from = Math.max(bottom, plinthTop);
       if (bays) {
@@ -166,10 +169,13 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
         plain(plainBin, from, bandStart, color);
       }
       if (banded) plain(bins.trim, Math.max(bandStart, bottom), eave, white);
-      if (!arched) walls.add(ax, az, bx, bz);
-    });
+      if (!arched) walls.add(ax, az, bx, bz, eave);
+    }, pooled?.half);
 
-    if (gabled) {
+    if (pooled) {
+      flatRoof(ring, eave, bins.flat, pool.opening);
+      battlements(ring, eave, merlons);
+    } else if (gabled) {
       gableRoof(obb, eave, rise, base, house ? bins.shingle : bins.slate, plainBin, tint);
       if (worship || (campus && b.n)) gablePinnacles(obb, eave, rise, pinnacles);
     } else if (banded && eave - base >= 6) {
@@ -226,8 +232,9 @@ export function buildBuildings(buildings, passages, walls, heightAt, rng) {
  *     Receives the stretch's ends, its start and end along the edge, whether
  *     it spans an arch, the distance around the ring to the edge's start (for
  *     texture continuity), and the whole edge's length.
+ * @param {number=} half Half each arch's width.
  */
-function walk(ring, passages, fn) {
+function walk(ring, passages, fn, half = ARCH_HALF) {
   const n = ring.length / 2;
   const starts = [];
   let perimeter = 0;
@@ -251,7 +258,7 @@ function walk(ring, passages, fn) {
   }
   const inArch = (d) => arches.some((a) => {
     const gap = Math.abs(d - a);
-    return Math.min(gap, perimeter - gap) < ARCH_HALF;
+    return Math.min(gap, perimeter - gap) < half;
   });
 
   for (let i = 0; i < n; i++) {
@@ -264,7 +271,7 @@ function walk(ring, passages, fn) {
     // Split the edge wherever it enters or leaves an arch.
     const cuts = [0, len];
     for (const a of arches) {
-      for (const edge of [a - ARCH_HALF, a + ARCH_HALF]) {
+      for (const edge of [a - half, a + half]) {
         for (const wrapped of [edge, edge - perimeter, edge + perimeter]) {
           const local = wrapped - starts[i];
           if (local > 0 && local < len) cuts.push(local);
@@ -404,14 +411,20 @@ function olinLibrary(ring, heightAt, walls, bins, extras) {
   extras.add(sign);
 }
 
-/** Adds a flat roof over a ring. */
-function flatRoof(ring, y, bin) {
+/** Adds a flat roof over a ring, less an opening of [x, z] corners if there is one. */
+function flatRoof(ring, y, bin, opening = null) {
   const n = ring.length / 2;
   const contour = [];
   for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(ring[i * 2], ring[i * 2 + 1]));
   const white = new THREE.Color(1, 1, 1);
-  for (const tri of THREE.ShapeUtils.triangulateShape(contour, [])) {
-    for (const k of tri) bin.vertex(contour[k].x, y, contour[k].y, contour[k].x / 6, contour[k].y / 6, white);
+  const holes = opening ? [opening.map(([x, z]) => new THREE.Vector2(x, z))] : [];
+  if (opening) {
+    if (THREE.ShapeUtils.isClockWise(contour)) contour.reverse();
+    if (!THREE.ShapeUtils.isClockWise(holes[0])) holes[0].reverse();
+  }
+  const all = contour.concat(...holes);
+  for (const tri of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+    for (const k of tri) bin.vertex(all[k].x, y, all[k].y, all[k].x / 6, all[k].y / 6, white);
   }
 }
 

@@ -13,6 +13,9 @@ const KEEP_WITHIN = 260;
 const SPAWN_MIN = 60;
 const RADIUS = 0.6;
 const DOWN_TIME = 3.2;
+/** How close to the middle of a ramp's cutting a path may pass and still be ridden, in meters. */
+const OPENING = 8;
+
 /** Seconds a rider sent flying by a kart in hype mode tumbles before rejoining traffic elsewhere. */
 const FLUNG_TIME = 2;
 const RIDEABLE = new Set(['footway', 'cycleway', 'path', 'pedestrian', 'service', 'residential', 'unclassified',
@@ -29,6 +32,10 @@ export class Traffic {
    * @param {!Array<!Object>} ways From campus.json.
    */
   constructor(scene, world, ways) {
+    // No riding over the garage's open ramps.
+    const holes = (world.garage?.holes || []).map((h) => [h.reduce((a, p) => a + p[0] / h.length, 0),
+      h.reduce((a, p) => a + p[1] / h.length, 0)]);
+    ways = ways.filter((w) => !holes.some(([x, z]) => passesNear(w.p, x, z, OPENING)));
     this.world = world;
     this.ways = ways.filter((w) => RIDEABLE.has(w.t) && w.p.length >= 4);
     // Every vertex, by its coordinates, so riders can turn where ways meet.
@@ -284,4 +291,14 @@ function riderMesh(scooter) {
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   return new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({vertexColors: true}));
+}
+
+/** @return {boolean} Whether a polyline of flat coordinates passes within reach of a point. */
+function passesNear(p, x, z, reach) {
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const [dx, dz] = [p[i + 2] - p[i], p[i + 3] - p[i + 1]];
+    const t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < reach) return true;
+  }
+  return false;
 }

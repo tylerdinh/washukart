@@ -29,7 +29,8 @@ const LOOK = {seconds: 0.55, least: 8};
 export function edgeNudge(track, index, kart, steer = 0) {
   const half = track.half[index];
   const off = (kart.z - track.z[index]) * track.tx[index] - (kart.x - track.x[index]) * track.tz[index];
-  const target = (index + Math.round(Math.max(LOOK.least, kart.speed * LOOK.seconds) / track.step)) % track.count;
+  const ahead = index + Math.round(Math.max(LOOK.least, kart.speed * LOOK.seconds) / track.step);
+  const target = track.open ? Math.min(track.count - 1, ahead) : ahead % track.count;
   if (Math.abs(off) > half + LET_GO) return 0;
   const want = Math.atan2(track.z[target] - kart.z, track.x[target] - kart.x);
   const turn = Math.atan2(Math.sin(want - kart.heading), Math.cos(want - kart.heading));

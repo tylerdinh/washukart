@@ -6,11 +6,14 @@
 
 import * as THREE from 'three';
 import {buildBuildings} from './buildings.js';
+import {Garage} from './garage.js';
 import {buildLandmarks} from './landmarks.js';
+import {Pool} from './pool.js';
 import {mulberry32} from './rng.js';
 import {Terrain} from './terrain.js';
 import {
   asphaltTexture, glowTexture, groundDetailTexture, leafTexture, limestoneTexture, pavingTexture, skyTexture,
+  sunsetTexture,
 } from './textures.js';
 
 /** Ground texture resolution, in pixels per meter. */
@@ -47,21 +50,28 @@ const ASPHALT = '#5a5d63';
  *   bounds: !Array<number>,
  *   ground: !HTMLCanvasElement,
  *   pxPerM: number,
- *   heightAt: function(number, number): number,
+ *   heightAt: function(number, number, number=): number,
  *   groundAt: function(number, number): number,
- *   slope: function(number, number, number, number): number,
+ *   waterAt: function(number, number): ?number,
+ *   ceilingAt: function(number, number, number): number,
+ *   slope: function(number, number, number, number, number=): number,
  *   normalAt: function(number, number): !THREE.Vector3,
  *   layOn: function(!Array<!Array<!Array<number>>>, number, boolean=): !THREE.BufferGeometry,
  *   update: function(number),
  *   surfaceAt: function(number, number, number=): number,
  *   collide: function(!Object, number): ?{nx: number, nz: number},
- *   blocked: function(number, number, number): boolean,
+ *   blocked: function(number, number, number, number=): boolean,
  *   placeAt: function(number, number): string,
  *   course: function(boolean=): !CourseLayer,
  *   setCourse: function(?CourseLayer),
+ *   garage: ?Garage,
+ *   pool: ?Pool,
  * }}
  */
 export let World;
+
+/** How far below the ground a body must be to count as under it, in the garage. */
+const UNDER = 2;
 
 /**
  * A race course's own barriers, ramps and track surface, which count only
@@ -75,6 +85,10 @@ export let World;
  */
 export let CourseLayer;
 
+/** Where the sun sets: just over the horizon, straight ahead of a kart leaping off Brookings's roof. */
+export const SUNSET_DIRECTION = new THREE.Vector3(-0.945, 0.1, 0.31);
+/** How high above the ground a course's barriers stop a kart: a jump clears them. */
+const BARRIER_TOP = 5;
 /** How far above the ground a kart on a course in the sky clears the campus's walls and trees. */
 const SKY_CLEAR = 6;
 
@@ -85,9 +99,11 @@ const SKY_CLEAR = 6;
  * @param {number} maxTexture The renderer's largest texture size.
  * @param {function(number, number): boolean=} keepClear Where no trees,
  *     lamps, benches or statues may stand, such as on the race track.
+ * @param {?Object=} route The campus route, whose garage and pool are built
+ *     along it, with its at marks from route.json.
  * @return {!World}
  */
-export function buildWorld(campus, terrain, maxTexture, keepClear = () => false) {
+export function buildWorld(campus, terrain, maxTexture, keepClear = () => false, route = null) {
   const clear = (flat) => flat.filter((v, i) => !keepClear(flat[i - i % 2], flat[i - i % 2 + 1]));
   campus = {
     ...campus,
@@ -104,10 +120,17 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
   const groundAt = (x, z) => (inside(x, z) ? grids[0].heightAt(x, z) : terrain.heightAt(x, z));
   // The course set out, whose barriers, ramps and track surface count; null in free drive.
   let active = null;
-  const heightAt = (x, z) => {
-    let y = groundAt(x, z);
-    if (active) for (const ramp of active.ramps) y += ramp(x, z);
-    return y;
+  const garage = route && new Garage(route, route.at.garageIn, route.at.garageOut, groundAt);
+  const rec = route && campus.buildings.find((b) => b.n === 'Sumers Recreation Center');
+  const pool = rec ? new Pool(route, route.at.poolIn, route.at.poolOut, rec, groundAt) : null;
+  if (garage) grids[0].holes = garage.holes;
+  // A body's own height, when given, tells the garage's floor from the lawn over it.
+  const heightAt = (x, z, at = Infinity) => {
+    let lift = 0;
+    if (active) for (const ramp of active.ramps) lift += ramp(x, z);
+    // A deck passing over the garage or the pool hides them.
+    const floor = lift > UNDER ? null : garage?.heightAt(x, z, at) ?? pool?.heightAt(x, z);
+    return floor ?? groundAt(x, z) + lift;
   };
   const width = maxX - minX;
   const depth = maxZ - minZ;
@@ -116,7 +139,7 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
   const rng = mulberry32(2026);
 
   const passages = campus.ways.filter((w) => w.passage).map((w) => ({p: extend(w.p, 10)}));
-  const segments = new SegmentGrid(minX, minZ, width, depth);
+  const segments = new SegmentGrid(minX, minZ, width, depth, groundAt);
 
   group.add(groundMesh(paintGround(campus, scale, false), campus.bounds, grids));
   // The minimap and menus get their own coarser copy, with every road and path.
@@ -129,12 +152,17 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
   };
   const surface = paintSurface(campus);
 
-  group.add(buildBuildings(campus.buildings, passages, segments, heightAt, rng));
-  const trees = treeMeshes(campus.trees, segments, heightAt, rng);
+  group.add(buildBuildings(campus.buildings, passages, segments, groundAt, rng, pool));
+  for (const place of [garage, pool]) {
+    if (!place) continue;
+    place.build(segments);
+    group.add(place.group);
+  }
+  const trees = treeMeshes(campus.trees, segments, groundAt, rng);
   group.add(trees.trunk, trees.canopy);
   const knocked = new Knocked(trees, group);
-  group.add(boundaryHedge(campus.bounds, heightAt));
-  const landmarks = buildLandmarks(campus, heightAt, segments, layOn);
+  group.add(boundaryHedge(campus.bounds, groundAt));
+  const landmarks = buildLandmarks(campus, groundAt, segments, layOn);
   group.add(landmarks.group);
 
   const named = campus.buildings.filter((b) => b.n).map((b) => ({name: b.n, ...centroid(b.p), ring: b.p}));
@@ -145,12 +173,18 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
     bounds: campus.bounds,
     ground,
     pxPerM: 1,
+    garage,
+    pool,
     heightAt,
+    /** @return {?number} The water's surface over (x, z), or null where there's none to sink in. */
+    waterAt: (x, z) => pool?.waterAt(x, z) ?? null,
+    /** @return {number} The height of whatever's over a body at (x, y, z), if it's under cover. */
+    ceilingAt: (x, z, y) => garage?.ceilingAt(x, z, y) ?? Infinity,
     /** @return {number} The ground's height, ignoring the race course's ramps. */
     groundAt,
     /** @return {number} The ground's rise per meter in a unit direction. */
-    slope(x, z, dx, dz) {
-      return (heightAt(x + dx, z + dz) - heightAt(x - dx, z - dz)) / 2;
+    slope(x, z, dx, dz, y) {
+      return (heightAt(x + dx, z + dz, y) - heightAt(x - dx, z - dz, y)) / 2;
     },
     normalAt(x, z) {
       return inside(x, z) ? new THREE.Vector3(...grids[0].normalAt(x, z)) : new THREE.Vector3(0, 1, 0);
@@ -173,13 +207,14 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
      * @param {number} radius The body's.
      * @param {number} vx The body's velocity, which the trees take with them.
      * @param {number} vz
+     * @param {number} y The body's height.
      * @return {number} How many were knocked.
      */
-    smash(x, z, radius, vx, vz) {
+    smash(x, z, radius, vx, vz, y) {
       let count = 0;
       for (const item of segments.near(x, z)) {
         const tag = item[5];
-        if (!tag || tag.down || Math.hypot(item[0] - x, item[1] - z) > radius + item[4]) continue;
+        if (!tag || tag.down || y < item[6] || y > item[7] || Math.hypot(item[0] - x, item[1] - z) > radius + item[4]) continue;
         knocked.knock(tag, vx, vz);
         count++;
       }
@@ -187,15 +222,16 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
     },
     /**
      * The surface at (x, z): the course's where it's paved, else the
-     * campus's. A body high on a course in the sky is on its deck, which
-     * drives like road whatever lies far below.
+     * campus's. A body high on a course's deck drives on road, whatever
+     * lies far below, as does one in the garage or the pool.
      * @param {number} x
      * @param {number} z
      * @param {number=} y The body's height, if it has one.
      * @return {number} A Surface.
      */
     surfaceAt(x, z, y = -Infinity) {
-      if (active?.sky && y - groundAt(x, z) > SKY_CLEAR) return Surface.ROAD;
+      if (active && y - groundAt(x, z) > SKY_CLEAR) return Surface.ROAD;
+      if (garage?.heightAt(x, z, y) != null || pool?.heightAt(x, z) != null) return Surface.ROAD;
       const px = Math.floor(x - minX);
       const pz = Math.floor(z - minZ);
       if (px < 0 || pz < 0 || px >= surface.width || pz >= surface.height) return Surface.ROUGH;
@@ -214,13 +250,13 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
      * @return {!CourseLayer}
      */
     course(sky = false) {
-      const layer = {sky, ramps: [], barriers: new SegmentGrid(minX, minZ, maxX - minX, maxZ - minZ),
+      const layer = {sky, ramps: [], barriers: new SegmentGrid(minX, minZ, maxX - minX, maxZ - minZ, groundAt),
         surface: new Uint8Array(surface.data.length).fill(NO_SURFACE)};
       return {
         layer,
         /** Adds a barrier from (ax, az) to (bx, bz). */
         addBarrier(ax, az, bx, bz) {
-          layer.barriers.add(ax, az, bx, bz);
+          layer.barriers.add(ax, az, bx, bz, Math.max(groundAt(ax, az), groundAt(bx, bz)) + BARRIER_TOP);
         },
         /** Adds a ramp: a function giving its height above the ground at (x, z). */
         addRamp(ramp) {
@@ -249,13 +285,14 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false)
     setCourse(course) {
       active = course ? course.layer : null;
     },
-    /** @return {boolean} Whether a circle at (x, z) overlaps a wall or tree. */
-    blocked(x, z, radius) {
-      const probe = {x, z};
+    /** @return {boolean} Whether a circle at (x, z), y high if given, overlaps a wall or tree. */
+    blocked(x, z, radius, y) {
+      const probe = {x, z, y};
       segments.collide(probe, radius, campus.bounds);
       return probe.x !== x || probe.z !== z;
     },
-    placeAt(x, z) {
+    placeAt(x, z, y = Infinity) {
+      if (garage?.ceilingAt(x, z, y) < Infinity) return 'East End Garage';
       for (const b of named) {
         if (Math.abs(b.x - x) < 90 && Math.abs(b.z - z) < 90 && distanceToRing(b.ring, x, z) < 10) return b.name;
       }
@@ -430,6 +467,8 @@ class GroundGrid {
    */
   constructor(heightAt, x0, z0, cols, rows, cw, cd, drop, hole) {
     Object.assign(this, {x0, z0, cols, rows, cw, cd, hole});
+    /** @type {!Array<!Array<!Array<number>>>} Convex openings [x, z] cut through the ground, as over the garage's ramps. */
+    this.holes = [];
     const stride = cols + 1;
     this.h = new Float32Array(stride * (rows + 1));
     for (let j = 0; j <= rows; j++) {
@@ -514,17 +553,34 @@ class GroundGrid {
       }
     }
     const index = [];
+    // Normals of the corners added round the holes.
+    const extra = [];
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
         if (this.skips(i, j)) continue;
         const k = j * (cols + 1) + i;
         const far = k + cols + 2;
-        index.push(k, far, k + 1, k, k + cols + 1, far);
+        const [xa, za] = [this.x0 + i * this.cw, this.z0 + j * this.cd];
+        const cell = [[xa, za], [xa + this.cw, za], [xa + this.cw, za + this.cd], [xa, za + this.cd]];
+        if (!this.holes.some((h) => boxesMeet(h, cell))) {
+          index.push(k, far, k + 1, k, k + cols + 1, far);
+          continue;
+        }
+        for (const half of [[cell[0], cell[2], cell[1]], [cell[0], cell[3], cell[2]]]) {
+          for (const piece of cutOut([half], this.holes)) {
+            const first = pos.length / 3;
+            for (const [x, z] of piece) {
+              this.pushPoint(x, z, 0, pos, extra);
+              uv.push((x - minX) / (maxX - minX), 1 - (z - minZ) / (maxZ - minZ));
+            }
+            for (let v = 1; v + 1 < piece.length; v++) index.push(first, first + v, first + v + 1);
+          }
+        }
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([...this.normals, ...extra], 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     return g;
@@ -555,7 +611,9 @@ class GroundGrid {
         if (square.length < 3) continue;
         const crease = (p) => (p[0] - xa) / this.cw - (p[1] - za) / this.cd;
         for (const half of [clipPolygon(square, crease), clipPolygon(square, (p) => -crease(p))]) {
-          if (half.length >= 3) emit(half);
+          if (half.length < 3) continue;
+          if (this.holes.length) cutOut([half], this.holes).forEach(emit);
+          else emit(half);
         }
       }
     }
@@ -585,6 +643,43 @@ function clipPolygon(poly, side) {
 }
 
 /**
+ * Cuts convex holes out of convex polygons.
+ * @param {!Array<!Array<!Array<number>>>} polys
+ * @param {!Array<!Array<!Array<number>>>} holes
+ * @return {!Array<!Array<!Array<number>>>} What's left, in convex pieces wound as they were.
+ */
+function cutOut(polys, holes) {
+  for (const hole of holes) {
+    const next = [];
+    for (const poly of polys) {
+      if (!boxesMeet(poly, hole)) {
+        next.push(poly);
+        continue;
+      }
+      let left = poly;
+      for (const side of innerSides(hole)) {
+        const off = clipPolygon(left, (p) => -side(p));
+        if (off.length >= 3) next.push(off);
+        left = clipPolygon(left, side);
+        if (left.length < 3) break;
+      }
+    }
+    polys = next;
+  }
+  return polys;
+}
+
+/** @return {!Array<function(!Array<number>): number>} For each edge of a convex polygon, a function positive on its inner side. */
+function innerSides(corners) {
+  const edges = corners.map((a, k) => {
+    const b = corners[(k + 1) % corners.length];
+    return (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  });
+  const sign = Math.sign(edges[0](corners[2])) || 1;
+  return edges.map((f) => (p) => sign * f(p));
+}
+
+/**
  * A stair tread: its corners, wound like a ribbon's, and its height.
  * @typedef {{corners: !Array<!Array<number>>, y: number}}
  */
@@ -604,16 +699,7 @@ const ON_TREAD = 0.02;
  */
 function layAcross(polys, grids, steps, lift) {
   const out = {pos: [], uv: [], normal: []};
-  // Each edge's inner side, positive inside the tread whichever way it's wound.
-  const edges = (corners) => corners.map((a, k) => {
-    const b = corners[(k + 1) % corners.length];
-    return (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-  });
-  const sides = steps.map(({corners}) => {
-    const inner = edges(corners);
-    const sign = Math.sign(inner[0](corners[2])) || 1;
-    return inner.map((f) => (p) => sign * f(p));
-  });
+  const sides = steps.map(({corners}) => innerSides(corners));
   for (const poly of polys.map(facingUp)) {
     let rest = [poly];
     steps.forEach((step, i) => {
@@ -1011,7 +1097,9 @@ function withDetail(material, detail) {
 }
 
 /**
- * The sky dome and the sun. Keep it centered on the camera.
+ * The sky dome and the sun. Keep it centered on the camera. Its setSunset,
+ * from 0 to 1, fades the day sky into a sunset and moves the sun to
+ * SUNSET_DIRECTION.
  * @param {!THREE.Vector3} sunDirection
  * @return {!THREE.Group}
  */
@@ -1019,15 +1107,36 @@ export function buildSky(sunDirection) {
   const group = new THREE.Group();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1300, 48, 24),
       new THREE.MeshBasicMaterial({map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false}));
-  dome.renderOrder = -2;
+  dome.renderOrder = -3;
   group.add(dome);
+  const dusk = new THREE.Mesh(dome.geometry, new THREE.MeshBasicMaterial({map: sunsetTexture(), side: THREE.BackSide,
+    fog: false, depthWrite: false, transparent: true, opacity: 0}));
+  dusk.renderOrder = -2;
+  dusk.visible = false;
+  group.add(dusk);
   const sun = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture(), color: '#fff4dc', blending: THREE.AdditiveBlending, fog: false, depthWrite: false,
   }));
-  sun.position.copy(sunDirection).normalize().multiplyScalar(1200);
-  sun.scale.setScalar(420);
   sun.renderOrder = -1;
   group.add(sun);
+  // The setting sun's own disc, low and huge.
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(95, 40), new THREE.MeshBasicMaterial({color: '#fff0b8', fog: false,
+    depthWrite: false, transparent: true, opacity: 0}));
+  disc.position.copy(SUNSET_DIRECTION).normalize().multiplyScalar(1190);
+  disc.lookAt(0, 0, 0);
+  disc.renderOrder = -1;
+  group.add(disc);
+  const [day, evening] = [new THREE.Color('#fff4dc'), new THREE.Color('#ff9a4a')];
+  group.setSunset = (u) => {
+    dusk.visible = u > 0;
+    dusk.material.opacity = u;
+    disc.material.opacity = u;
+    disc.visible = u > 0;
+    sun.position.copy(sunDirection).normalize().lerp(SUNSET_DIRECTION, u).normalize().multiplyScalar(1200);
+    sun.scale.setScalar(420 + 700 * u);
+    sun.material.color.lerpColors(day, evening, u);
+  };
+  group.setSunset(0);
   return group;
 }
 
@@ -1059,7 +1168,7 @@ function treeMeshes(trees, segments, heightAt, rng) {
     canopy.setMatrixAt(i, m);
     c.setHSL(0.22 + rng() * 0.08, 0.5 + rng() * 0.2, 0.42 + rng() * 0.12);
     canopy.setColorAt(i, c);
-    segments.addPoint(x, z, 0.45 * s, {tree: i, down: false});
+    segments.addPoint(x, z, 0.45 * s, {tree: i, down: false}, y + 6.5 * s);
   }
   return {trunk, canopy};
 }
@@ -1212,8 +1321,10 @@ class SegmentGrid {
    * @param {number} minZ
    * @param {number} width
    * @param {number} depth
+   * @param {function(number, number): number} groundAt
    */
-  constructor(minX, minZ, width, depth) {
+  constructor(minX, minZ, width, depth, groundAt) {
+    this.groundAt = groundAt;
     this.minX = minX;
     this.minZ = minZ;
     this.cols = Math.ceil(width / CELL) + 1;
@@ -1222,9 +1333,12 @@ class SegmentGrid {
     this.cells = new Array(this.cols * this.rows).fill(null);
   }
 
-  /** Adds a wall from (ax, az) to (bx, bz). */
-  add(ax, az, bx, bz) {
-    this.insert([ax, az, bx, bz, 0], Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
+  /**
+   * Adds a wall from (ax, az) to (bx, bz). A body over its top or under its
+   * foot, by default just below the ground, passes it by.
+   */
+  add(ax, az, bx, bz, top = Infinity, foot = Math.min(this.groundAt(ax, az), this.groundAt(bx, bz)) - UNDER) {
+    this.insert([ax, az, bx, bz, 0, null, foot, top], Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
   }
 
   /**
@@ -1232,8 +1346,8 @@ class SegmentGrid {
    * @param {?Object=} tag What it is, for things that can be knocked down;
    *     its down flag takes it out of the way.
    */
-  addPoint(x, z, r, tag = null) {
-    this.insert([x, z, x, z, r, tag], x - r, z - r, x + r, z + r);
+  addPoint(x, z, r, tag = null, top = Infinity, foot = this.groundAt(x, z) - UNDER) {
+    this.insert([x, z, x, z, r, tag, foot, top], x - r, z - r, x + r, z + r);
   }
 
   /** @return {!Array<!Array>} The walls and obstacles in the cell holding (x, z). */
@@ -1264,7 +1378,7 @@ class SegmentGrid {
   }
 
   /**
-   * Pushes a body {x, z} out of any wall or obstacle it overlaps.
+   * Pushes a body {x, z}, at height y if it has one, out of any wall or obstacle it overlaps.
    * @return {?{nx: number, nz: number}} The push direction of the deepest
    *     contact, or null if nothing was touched.
    */
@@ -1281,8 +1395,8 @@ class SegmentGrid {
     const items = this.cells[r * this.cols + c];
     if (!items) return hit;
     let deepest = 0;
-    for (const [ax, az, bx, bz, pr, tag] of items) {
-      if (tag?.down) continue;
+    for (const [ax, az, bx, bz, pr, tag, foot, top] of items) {
+      if (tag?.down || body.y < foot || body.y > top) continue;
       const dx = bx - ax;
       const dz = bz - az;
       const lenSq = dx * dx + dz * dz;

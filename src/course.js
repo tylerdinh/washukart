@@ -4,13 +4,13 @@
  * where the shortcuts leave, arrow boards at the corners, boost pads, jump
  * ramps, grind rails, dirt tracks across the shortcuts behind barricades
  * that only a boosting kart can smash, the Skyway lifting the race into the
- * sky over Forsyth, and the start and finish gantry.
+ * sky, and the gantries at the start and the finish.
  * Its barriers, ramps and surface only count while it's shown, so free
  * driving still has the run of the campus.
  */
 
 import * as THREE from 'three';
-import {SKYWAY, halfWidths, nearTrack} from './race.js';
+import {SKYWAY, fitProfile, halfWidths, nearTrack} from './race.js';
 import {Skyway} from './skyway.js';
 import {asphaltTexture} from './textures.js';
 import {Surface} from './world.js';
@@ -28,8 +28,10 @@ const PAD = {halfLength: 1.6, halfWidth: 1.2, boost: 1.1};
 const RAMP = {length: 5, height: 1.2, halfWidth: 1.7, bevel: 0.8};
 /** Samples of route before a ramp where its boost pad sits. */
 const PAD_BEFORE_RAMP = 7;
-/** Item box rows per lap. */
+/** Item box rows per lap, besides the ones in the garage and the pool. */
 const ITEM_ROWS = 5;
+/** How far along the garage and the pool their rows of item boxes and of boost pads are. */
+const INDOOR_ROWS = {garage: {items: 0.45, pads: [0.7]}, pool: {items: 0.62, pads: [0.42]}};
 /**
  * A grind rail: its length, the height a kart rides it at, how far either
  * side of it a kart still rides it, the run up at its start, gentle enough
@@ -59,24 +61,20 @@ const PUDDLE = 2.4;
 /** Samples a flight off a spring pad or side kicker needs clear ahead, in the sky and on the ground. */
 const FLIGHT = 22;
 const GROUND_FLIGHT = 15;
-/** Samples of the Skyway's climb before the straight its jumps sit on. */
-const SKYWAY_LEAD = 24;
-/**
- * A course in the sky: its track's half width, and how far its deck's base
- * stands above the highest ground under it, enough to clear the dorms it
- * passes over at its lowest.
- */
+/** A course in the sky's half width, unless a piece of it says otherwise. */
 const SKY_HALF = 7;
-const SKY_CLEARANCE = 12;
+/** Samples before the last flight's end that the ground under it is paved from. */
+const TOUCHDOWN = 14;
 
 /** The race course. */
 export class Course {
   /**
    * @param {!Object} track The route, from buildTrack, with its clearance.
    * @param {!Object} world The campus, from buildWorld.
-   * @param {?{profile: !Array<!Array>, cut: ?Object}=} sky For a course
-   *     wholly in the sky: its deck's profile, as SKYWAY's in race.js,
-   *     fitted to the lap, and a cut across it, as SKY_CIRCUIT's.
+   * @param {?{profile: !Array<!Array>, base: number, cut: ?Object}=} sky
+   *     For a course that starts in the sky: its deck's profile, as SKYWAY's
+   *     in race.js, the height that's measured from, and a cut across it, as
+   *     SKY_CIRCUIT's.
    */
   constructor(track, world, sky = null) {
     this.track = track;
@@ -99,7 +97,9 @@ export class Course {
     this.barricades = [];
     this.taken = [];
     if (sky) {
-      this.addSkyLoop(sky);
+      this.addSkyRun(sky);
+      this.paveTrack();
+      this.addBarriers();
     } else {
       this.addSkyway();
       // Shortcuts first, so the track wins where the two meet.
@@ -108,6 +108,7 @@ export class Course {
       this.addBarriers();
       this.addCornerBoards();
       this.addBoostsAndRamps();
+      this.addIndoorPads();
       this.addBarricades();
       this.addCutRamp();
       this.hairpin = this.tightest();
@@ -120,8 +121,34 @@ export class Course {
     this.springTimes = new Map();
     this.addSprings();
     this.itemRows = this.chooseItemRows();
-    this.group.add(gantry(track, world, (x, z) => this.floorAt(x, z), this.sky));
+    this.group.add(gantry(track, track.line, world, (x, z) => this.floorAt(x, z), this.sky));
+    if (track.open) this.group.add(gantry(track, track.finish, world, (x, z) => this.floorAt(x, z), false, true));
+    /** The height of the road at each sample, for setting karts down on the right floor. */
+    track.floor = Float32Array.from({length: track.count}, (_, i) => this.roadAt(i));
     this.show(false);
+  }
+
+  /** @return {number} The road's height at route sample i: the deck's, the garage's or pool's floor, or the ground. */
+  roadAt(i) {
+    const t = this.track;
+    const [x, z] = [t.x[i], t.z[i]];
+    const {garage, pool} = this.world;
+    if (!this.sky && garage && i >= t.at.garageIn && i <= t.at.garageOut) return garage.floor(i - t.at.garageIn);
+    if (!this.sky && pool && i > t.at.poolIn && i <= t.at.poolOut) return pool.heightAt(x, z) ?? this.floorAt(x, z);
+    return this.floorAt(x, z);
+  }
+
+  /** @return {boolean} Whether route sample i runs through the garage or the pool. */
+  indoors(i) {
+    const at = !this.sky && this.track.at;
+    return Boolean(at) && ((i >= at.garageIn && i <= at.garageOut) || (i >= at.poolIn && i <= at.poolOut));
+  }
+
+  /** @return {boolean} Whether route sample i runs on open ground, where the track is painted on it. */
+  laid(i) {
+    if (this.sky) return i >= this.skyway.length - TOUCHDOWN;
+    // The first of the Skyway's climb hides the road's edge under it.
+    return !this.indoors(i) && !(this.skyway.covers(i) && this.skyway.covers(i - 2));
   }
 
   /**
@@ -143,15 +170,12 @@ export class Course {
   }
 
   /**
-   * Lays the whole lap as a deck in the sky, level over the hills below:
-   * its base stands just above the highest ground under it.
-   * @param {{profile: !Array<!Array>, cut: ?Object}} sky
+   * Lays the course's deck in the sky, level over the hills below.
+   * @param {{profile: !Array<!Array>, base: number, cut: ?Object}} sky
    */
-  addSkyLoop({profile, cut}) {
+  addSkyRun({profile, base, cut}) {
     const t = this.track;
-    let base = -Infinity;
-    for (let i = 0; i < t.count; i++) base = Math.max(base, this.world.groundAt(t.x[i], t.z[i]));
-    this.skyway = new Skyway(t, this.world, this.half, 0, profile, {base: base + SKY_CLEARANCE, loop: true});
+    this.skyway = new Skyway(t, this.world, this.half, 0, profile, base);
     if (cut) this.skyway.addCut(cut);
     this.layer.addRamp((x, z) => this.skyway.heightAt(x, z));
     this.group.add(this.skyway.group);
@@ -162,13 +186,12 @@ export class Course {
     }
   }
 
-  /** Lifts the race into the sky ahead of the longest straight, whose run takes the Skyway's jumps. */
+  /** Lifts the race into the sky, from Forsyth to the wall of the recreation center. */
   addSkyway() {
     const t = this.track;
-    let straight = 0;
-    while (straight < t.count && !this.clearStraight(straight, 70)) straight++;
+    const {liftOff, poolIn} = t.at;
     /** @type {!Skyway} */
-    this.skyway = new Skyway(t, this.world, this.half, (straight - SKYWAY_LEAD + t.count) % t.count, SKYWAY);
+    this.skyway = new Skyway(t, this.world, this.half, liftOff, fitProfile(SKYWAY, poolIn - liftOff));
     this.layer.addRamp((x, z) => this.skyway.heightAt(x, z));
     this.group.add(this.skyway.group);
   }
@@ -194,7 +217,8 @@ export class Course {
   }
 
   /**
-   * Quads between two lines along the whole loop, with texture coordinates
+   * Quads between two lines along the route, wherever it's laid on open
+   * ground, with texture coordinates
    * running along the route.
    * @param {!Array<!Array<number>>} a
    * @param {!Array<!Array<number>>} b
@@ -205,7 +229,8 @@ export class Course {
   strip(a, b, along, across) {
     const t = this.track;
     const quads = [];
-    for (let i = 0; i < t.count; i++) {
+    for (let i = 0; i < (t.open ? t.count - 1 : t.count); i++) {
+      if (!this.laid(i)) continue;
       const j = (i + 1) % t.count;
       const [u0, u1] = [i * t.step / along, (i + 1) * t.step / along];
       const [va0, vb0] = across(i);
@@ -305,7 +330,7 @@ export class Course {
         const walled = t.clearance[k] < this.half[k] + BARRIER_OFFSET + 0.8;
         const last = run[run.length - 1];
         const jump = last && Math.hypot(x - last[0], z - last[1]) > t.step * 2.5;
-        const open = !walled && this.shortcutSide(k, 9) !== side && !this.onCourse(x, z) && !jump &&
+        const open = !walled && this.shortcutSide(k, 9) !== side && !this.onCourse(x, z) && !jump && this.laid(k) &&
             !this.skyway.covers(k);
         if (open && i < t.count) run.push([x, z]);
         if (!open || i === t.count) {
@@ -360,7 +385,7 @@ export class Course {
         if (Math.abs(this.turn(k - SPAN, k + SPAN)) > Math.abs(this.turn(apex - SPAN, apex + SPAN))) apex = k;
       }
       apex %= t.count;
-      if (this.skyway.covers(apex)) continue;
+      if (this.skyway.covers(apex) || this.indoors(apex)) continue;
       const turn = this.turn(apex - SPAN, apex + SPAN);
       const outside = turn > 0 ? 1 : -1;
       const d = this.half[apex] + BARRIER_OFFSET + 1.4;
@@ -403,7 +428,7 @@ export class Course {
     for (let k = i; k <= i + length; k++) {
       if (Math.abs(this.turn(i, k)) > maxTurn || this.half[k] < minHalf || this.shortcutSide(k, 14) !== null) return false;
       if (this.world.surfaceAt(t.x[k % t.count], t.z[k % t.count]) === Surface.STEPS) return false;
-      if (this.skyway?.covers(k % t.count)) return false;
+      if (this.skyway?.covers(k % t.count) || this.indoors(k % t.count)) return false;
     }
     return true;
   }
@@ -596,10 +621,34 @@ export class Course {
     this.group.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({map: rampTexture(), side: THREE.DoubleSide})));
   }
 
+  /** Rows of boost pads across the garage's and the pool's floors. */
+  addIndoorPads() {
+    const t = this.track;
+    const {garageIn, garageOut, poolIn, poolOut} = t.at;
+    const material = new THREE.MeshBasicMaterial({map: this.padTexture, side: THREE.DoubleSide});
+    for (const [from, to, {pads}] of [[garageIn, garageOut, INDOOR_ROWS.garage], [poolIn, poolOut, INDOOR_ROWS.pool]]) {
+      for (const share of pads) {
+        const i = Math.round(from + (to - from) * share);
+        for (const across of [-0.55, 0.55]) {
+          const [x, z] = [t.x[i] + t.tz[i] * across * this.half[i], t.z[i] - t.tx[i] * across * this.half[i]];
+          this.addPad(x, z, i);
+          const {corners} = this.pads.at(-1);
+          const y = this.roadAt(i) + 0.05;
+          this.group.add(new THREE.Mesh(flatQuad(corners.map(([px, pz, u, v]) => [px, y, pz, u, v])), material));
+        }
+      }
+    }
+  }
+
   /** @return {!Array<number>} Route samples for rows of item boxes, spread round the lap, clear of the rest. */
   chooseItemRows() {
     const t = this.track;
     const rows = [];
+    if (!this.sky) {
+      const {garageIn, garageOut, poolIn, poolOut} = t.at;
+      rows.push(Math.round(garageIn + (garageOut - garageIn) * INDOOR_ROWS.garage.items),
+          Math.round(poolIn + (poolOut - poolIn) * INDOOR_ROWS.pool.items));
+    }
     // On the ground, rows just before and after the hairpin, and the rest spread round.
     const bracket = this.hairpin == null ? [] : [this.hairpin - 14, this.hairpin + 16];
     const ideals = [...bracket];
@@ -612,7 +661,7 @@ export class Course {
         const i = ideal + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 2;
         const busy = this.taken.some((j) => i > j - 6 && i < j + 16) || this.shortcutSide(i, 10) !== null ||
             this.world.surfaceAt(t.x[i], t.z[i]) === Surface.STEPS || i < 20 || i > t.count - 10 ||
-            (this.sky ? !this.skyway.calm(i) : this.skyway.covers(i));
+            this.indoors(i) || (this.sky ? !this.skyway.calm(i) || i > t.finish - 20 : this.skyway.covers(i));
         if (!busy) {
           rows.push(i);
           break;
@@ -627,6 +676,7 @@ export class Course {
     const t = this.track;
     let best = 40;
     for (let i = 40; i < t.count - 40; i++) {
+      if (this.indoors(i) || this.skyway.covers(i)) continue;
       if (Math.abs(this.turn(i - 8, i + 8)) > Math.abs(this.turn(best - 8, best + 8))) best = i;
     }
     return best;
@@ -705,7 +755,7 @@ export class Course {
     for (let i = 40; i < t.count - 40 && spots.length < 3; i += 4) {
       const turn = this.turn(i - 8, i + 8);
       if (Math.abs(turn) < 0.6 || Math.abs(i - this.hairpin) < 40 || spots.some((j) => Math.abs(i - j) < 60)) continue;
-      if (this.skyway.covers(i) || this.shortcutSide(i, 12) !== null) continue;
+      if (this.skyway.covers(i) || this.indoors(i) || this.shortcutSide(i, 12) !== null) continue;
       spots.push(i);
     }
     const polys = spots.map((i) => {
@@ -932,6 +982,7 @@ export class Course {
     this.skyway.update(this.time);
     for (const b of this.barricades) this.updateBarricade(b, dt);
     this.updateCart(dt, racers);
+    if (!this.sky) this.world.pool?.update(dt, racers.map((r) => r.kart));
     for (const r of racers) {
       const k = r.kart;
       for (const rail of this.rails) this.rideRail(rail, k, dt);
@@ -956,12 +1007,12 @@ export class Course {
 /**
  * The half width of a course in the sky at each sample: as its profile's
  * pieces call for, easing from one to the next.
- * @param {number} count Samples in the lap.
+ * @param {number} count Samples in the course.
  * @param {!Array<!Array>} profile
  * @return {!Float32Array}
  */
 function skyHalves(count, profile) {
-  const raw = new Float32Array(count);
+  const raw = new Float32Array(count).fill(SKY_HALF);
   let at = 0;
   for (const [length, , , , options] of profile) {
     for (let k = at; k < at + length && k < count; k++) raw[k] = options?.wide ?? SKY_HALF;
@@ -1270,14 +1321,23 @@ function paintBanner(c = document.createElement('canvas')) {
   return c;
 }
 
-/** @return {!THREE.Group} The start and finish gantry, with a checkered line. */
-function gantry(track, world, floorAt, sky) {
+/**
+ * A gantry over the start or the finish, with a checkered line under it.
+ * @param {!Object} track
+ * @param {number} i The route sample it stands at.
+ * @param {!Object} world
+ * @param {function(number, number): number} floorAt
+ * @param {boolean} sky Whether it stands on a deck in the sky.
+ * @param {boolean=} flagged Whether it's a finish of its own, dressed with checkered flags.
+ * @return {!THREE.Group}
+ */
+function gantry(track, i, world, floorAt, sky, flagged = false) {
   const group = new THREE.Group();
-  const x = track.x[0];
-  const z = track.z[0];
+  const x = track.x[i];
+  const z = track.z[i];
   const y = floorAt(x, z);
   group.position.set(x, y, z);
-  group.rotation.y = -Math.atan2(track.tz[0], track.tx[0]);
+  group.rotation.y = -Math.atan2(track.tz[i], track.tx[i]);
   const HALF = 7;
 
   const banner = new THREE.CanvasTexture(paintBanner());
@@ -1313,7 +1373,7 @@ function gantry(track, world, floorAt, sky) {
   checkTexture.colorSpace = THREE.SRGBColorSpace;
   checkTexture.rotation = Math.PI / 2;
   // Laid on the road in world space, so it follows the camber across it.
-  const [tx, tz] = [track.tx[0], track.tz[0]];
+  const [tx, tz] = [track.tx[i], track.tz[i]];
   const corners = [[-0.8, -HALF], [0.8, -HALF], [0.8, HALF], [-0.8, HALF]]
       .map(([a, b]) => [x + a * tx - b * tz, z + a * tz + b * tx, (a + 0.8) / 1.6, (HALF - b) / (HALF * 2)]);
   // On a deck in the sky the line is a flat quad just above it; on the
@@ -1323,5 +1383,28 @@ function gantry(track, world, floorAt, sky) {
   const line = new THREE.Mesh(lay,
       new THREE.MeshLambertMaterial({map: checkTexture, polygonOffset: true, polygonOffsetFactor: -4,
         side: THREE.DoubleSide}));
+  if (flagged) flags(group, checkTexture, pole, HALF);
   return new THREE.Group().add(group, line);
+}
+
+/** Flies checkered flags off tall poles in a line down each side of a finish. */
+function flags(group, texture, pole, half) {
+  const cloth = new THREE.MeshLambertMaterial({map: texture, side: THREE.DoubleSide});
+  const flag = new THREE.PlaneGeometry(3.4, 2.1, 10, 1);
+  // A ripple along the cloth, more toward its free end.
+  const p = flag.attributes.position;
+  for (let n = 0; n < p.count; n++) {
+    const along = (p.getX(n) + 1.7) / 3.4;
+    p.setZ(n, Math.sin(along * 7) * 0.28 * along);
+  }
+  flag.computeVertexNormals();
+  for (const along of [-18, -9, 0, 9]) {
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 9, 10), pole);
+      post.position.set(along, 3.5, side * (half + 1.4));
+      const f = new THREE.Mesh(flag, cloth);
+      f.position.set(along + 1.8, 6.8, side * (half + 1.4));
+      group.add(post, f);
+    }
+  }
 }

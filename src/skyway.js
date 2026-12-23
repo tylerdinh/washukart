@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import {AIR_GRAVITY} from './kart.js';
 import {elevation, fitProfile, profileLength} from './race.js';
 
 /** How far beyond the track's edge the deck and its rails reach, in meters. */
@@ -32,6 +33,17 @@ const HOOP = {beyond: 23, radius: 2.4, chain: 14};
 const BOOSTED = {speed: 36, climb: 7.8, gravity: 12};
 /** Samples between the boost pads along a deck's outer edges. */
 const EDGE_PAD_EVERY = 12;
+/**
+ * A flight steered to where it comes down: how fast a kart leaves the lip
+ * upward, in m/s, for hanging its hoops; the seconds over which the steering
+ * takes hold; the most it moves a kart across, in meters, so a pack comes
+ * down side by side; and how far past the lip it still catches one, in samples.
+ */
+const AIM = {climb: 13.5, ease: 0.35, lane: 3.2, catch: 12};
+/** Samples short of a long flight's lip that a reset puts a racer back at. */
+const RUN_UP = 10;
+/** Samples between the pads of a row across a deck, as a share of its half width. */
+const ROW = [-0.6, 0, 0.6];
 /** The boost and hype a kart earns flying through a hoop. */
 const HOOP_BOOST = 0.8;
 const HOOP_HYPE = 0.06;
@@ -47,19 +59,16 @@ export class Skyway {
    * @param {!Float32Array} half The track's half width at each sample.
    * @param {number} start The route sample it lifts off at.
    * @param {!Array<!Array>} profile Its pieces, as SKYWAY in race.js.
-   * @param {{base: (?number|undefined), loop: (boolean|undefined)}=} options
-   *     base: a height its profile is measured up from, rather than the
-   *     ground under it, so the deck runs level over hills; loop: whether it
-   *     runs the whole lap and back round to its start.
+   * @param {?number=} base A height its profile is measured up from, rather
+   *     than the ground under it, so the deck runs level over hills.
    */
-  constructor(track, world, half, start, profile, {base = null, loop = false} = {}) {
+  constructor(track, world, half, start, profile, base = null) {
     this.track = track;
     this.world = world;
     this.half = half;
     this.start = start;
     this.profile = profile;
     this.base = base;
-    this.loop = loop;
     this.length = profileLength(profile);
     this.group = new THREE.Group();
     /** @type {!Array<{x: number, z: number, i: number}>} Where its boost pads are, for the course to fire. */
@@ -70,6 +79,10 @@ export class Skyway {
     this.hoops = [];
     /** @type {!WeakMap<!Object, !Array<number>>} Which side of each hoop each kart was last on. */
     this.hoopSides = new WeakMap();
+    /** @type {!Array<!Object>} Its steered flights: the samples each leaves from, and where it comes down. */
+    this.flights = [];
+    /** @type {!WeakMap<!Object, {flight: !Object, lane: number, age: number}>} The flight each kart is on. */
+    this.flying = new WeakMap();
     const t = track;
     const ids = Array.from({length: this.length + 1}, (_, k) => (start + k) % t.count);
     const xs = ids.map((i) => t.x[i]);
@@ -88,7 +101,7 @@ export class Skyway {
 
   /** @return {?number} The deck's height s samples in, above its base or the ground; null over a gap. */
   elevation(s) {
-    return elevation(this.profile, this.loop ? ((s % this.length) + this.length) % this.length : s);
+    return elevation(this.profile, s);
   }
 
   /** @return {number} The height of the deck's top at (x, z), h above its base or the ground there. */
@@ -135,9 +148,8 @@ export class Skyway {
     const i = this.sample(best);
     const along = (x - t.x[i]) * t.tx[i] + (z - t.z[i]) * t.tz[i];
     const side = (x - t.x[i]) * t.tz[i] - (z - t.z[i]) * t.tx[i];
-    let s = best + along / t.step;
-    if (this.loop) s = ((s % this.length) + this.length) % this.length;
-    else if (s < 0 || s > this.length) return null;
+    const s = best + along / t.step;
+    if (s < 0 || s > this.length) return null;
     if (Math.abs(side) > this.half[i] + margin) return null;
     return {s, side, i};
   }
@@ -237,7 +249,10 @@ export class Skyway {
     const at = this.locate(x, z, DECK_EDGE + FALL_REACH);
     if (!at) return null;
     const h = this.elevation(at.s);
-    if (h !== null) return h > 1.2 ? this.sample(Math.min(this.length, Math.ceil(at.s) + 2)) : null;
+    if (h !== null) {
+      const lifted = this.top(x, z, h) - this.world.groundAt(x, z);
+      return lifted > 1.2 ? this.sample(Math.min(this.length, Math.ceil(at.s) + 2)) : null;
+    }
     let end = 0;
     for (const [length] of this.profile) {
       end += length;
@@ -247,13 +262,25 @@ export class Skyway {
   }
 
   /**
+   * Where a racer reset on one of the long flights goes back to: short of its
+   * ramp's lip, so a reset never skips it.
+   * @param {number} i A route sample.
+   * @return {number} The sample to set it down at; i itself off those flights.
+   */
+  runUp(i) {
+    const s = (i - this.start + this.track.count) % this.track.count;
+    const flight = this.flights.find((f) => s >= f.from && s < f.end);
+    return flight ? this.sample(flight.from - RUN_UP) : i;
+  }
+
+  /**
    * Eases a kart flying off a kicker round onto the deck's line, so a long
    * jump on a gently bending route still comes down on the landing.
    * @param {!Object} k The Kart.
    * @param {number} dt
    */
   guide(k, dt) {
-    if (!k.launched) return;
+    if (this.aim(k, dt) || !k.launched) return;
     // Over a cut, along the cut; otherwise along the deck.
     const cut = this.onCut(k.x, k.z, 3);
     const at = cut ? null : this.locate(k.x, k.z, DECK_EDGE + 3);
@@ -270,6 +297,62 @@ export class Skyway {
     k.vx = Math.cos(heading) * speed;
     k.vz = Math.sin(heading) * speed;
     k.heading += step;
+  }
+
+  /**
+   * Steers a kart on one of the long flights so it comes down where the
+   * flight ends, however fast or crooked it left.
+   * @param {!Object} k The Kart.
+   * @param {number} dt
+   * @return {boolean} Whether it's on one.
+   */
+  aim(k, dt) {
+    if (!k.launched) {
+      this.flying.delete(k);
+      k.steered = false;
+      return false;
+    }
+    let on = this.flying.get(k);
+    if (!on) {
+      const at = this.flights.length ? this.locate(k.x, k.z, DECK_EDGE + 3) : null;
+      const flight = at && this.flights.find((f) => at.s >= f.from - 1 && at.s < f.from + AIM.catch);
+      if (!flight) return false;
+      on = {flight, lane: Math.max(-1, Math.min(1, at.side / this.half[at.i])) * AIM.lane, age: 0};
+      this.flying.set(k, on);
+    }
+    k.steered = true;
+    on.age += dt;
+    const {to, side} = on.flight;
+    const drop = Math.max(0, k.vy * k.vy + 2 * AIR_GRAVITY * (k.y - to.y));
+    const left = Math.max(0.05, (k.vy + Math.sqrt(drop)) / AIR_GRAVITY);
+    const hold = Math.min(1, on.age / AIM.ease);
+    k.vx += ((to.x + side.x * on.lane - k.x) / left - k.vx) * hold;
+    k.vz += ((to.z + side.z * on.lane - k.z) / left - k.vz) * hold;
+    const turn = Math.atan2(k.vz, k.vx) - k.heading;
+    k.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 6);
+    return true;
+  }
+
+  /**
+   * Plans a steered flight over a gap: from its lip to the middle of the
+   * track past its far side, on the deck there or on the ground.
+   * @param {number} from Samples in to the lip.
+   * @param {number} to Samples in to where it comes down.
+   * @param {number} lip The lip's height above the base.
+   * @return {!Object}
+   */
+  planFlight(from, to, lip) {
+    const t = this.track;
+    const start = this.point(from, 0, lip);
+    const i = (this.start + to) % t.count;
+    const end = new THREE.Vector3(t.x[i], 0, t.z[i]);
+    const h = to <= this.length ? this.elevation(to) : null;
+    end.y = h === null ? this.world.groundAt(end.x, end.z) : this.top(end.x, end.z, h);
+    const time = (AIM.climb + Math.sqrt(AIM.climb ** 2 + 2 * AIR_GRAVITY * (start.y - end.y))) / AIR_GRAVITY;
+    const [dx, dz] = [end.x - start.x, end.z - start.z];
+    const d = Math.hypot(dx, dz);
+    // Its left, as the deck's.
+    return {from, end: to, to: end, start, time, dx: dx / d, dz: dz / d, side: {x: dz / d, z: -dx / d}};
   }
 
   /**
@@ -301,7 +384,6 @@ export class Skyway {
 
   /** @return {boolean} Whether route sample i runs on or over the Skyway. */
   covers(i) {
-    if (this.loop) return true;
     const k = (i - this.start + this.track.count) % this.track.count;
     return k <= this.length;
   }
@@ -357,7 +439,17 @@ export class Skyway {
     let at = 0;
     let lip = 0;
     for (const [length, from, to, how, options] of this.profile) {
-      if (how === 'gap') {
+      if (how === 'gap' && options?.aim != null) {
+        const flight = this.planFlight(at, at + length + options.aim, lip);
+        this.flights.push(flight);
+        for (let n = 1; n <= options.hoops; n++) {
+          const u = n / (options.hoops + 1);
+          const t = flight.time * u;
+          const center = flight.start.clone().lerp(flight.to, u);
+          center.y = flight.start.y + 0.6 + AIM.climb * t - AIR_GRAVITY / 2 * t * t;
+          this.addHoop(center, flight.dx, flight.dz);
+        }
+      } else if (how === 'gap') {
         const hoops = options?.hoops ?? 1;
         for (let n = 1; n <= hoops; n++) {
           const beyond = hoops === 1 ? HOOP.beyond : HOOP.chain * n;
@@ -365,7 +457,7 @@ export class Skyway {
         }
       } else {
         lip = to;
-        const rising = to > from && how === 'line';
+        const rising = to > from && (how === 'line' || how === 'climb');
         this.slab(at, at + length, rising ? kicker : deck, belly, rails, glow);
       }
       at += length;
@@ -375,6 +467,7 @@ export class Skyway {
     this.profile.forEach(([length, , , how], n) => {
       const next = this.profile[n + 1];
       if (how === 'line' && next && next[2] > next[1] && next[3] === 'line') this.pads.push(this.padAt(at + length - 3));
+      if (next?.[3] === 'climb') this.padRow(at + length - 3);
       at += length;
     });
     // Boost pads alternating along the outer edges of pieces that call for them.
@@ -387,16 +480,21 @@ export class Skyway {
           side = -side;
         }
       }
+      if (options?.boosts) for (let s = at + options.boosts; s < at + length - 6; s += options.boosts) this.padRow(s);
       at += length;
     }
+  }
+
+  /** Lays boost pads right across the deck s samples in, so none can be missed. */
+  padRow(s) {
+    for (const across of ROW) this.pads.push(this.padAt(s, across * this.half[this.sample(s)]));
   }
 
   /** @return {?Object} The options of the profile piece s samples in, if it has any. */
   options(s) {
     let at = 0;
-    const k = this.loop ? ((s % this.length) + this.length) % this.length : s;
     for (const piece of this.profile) {
-      if (k < at + piece[0]) return piece[4] || null;
+      if (s < at + piece[0]) return piece[4] || null;
       at += piece[0];
     }
     return null;
@@ -470,13 +568,17 @@ export class Skyway {
   hoop(s, h) {
     const t = this.track;
     const i = this.sample(s);
-    const center = this.point(s, 0, h);
+    this.addHoop(this.point(s, 0, h), t.tx[i], t.tz[i]);
+  }
+
+  /** Hangs a hoop at a point, facing along (tx, tz). */
+  addHoop(center, tx, tz) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(HOOP.radius, 0.3, 10, 40),
         new THREE.MeshBasicMaterial({color: '#ffd84a'}));
     ring.position.copy(center);
-    ring.rotation.y = -Math.atan2(t.tz[i], t.tx[i]) + Math.PI / 2;
+    ring.rotation.y = -Math.atan2(tz, tx) + Math.PI / 2;
     this.group.add(ring);
-    this.hoops.push({center, tx: t.tx[i], tz: t.tz[i]});
+    this.hoops.push({center, tx, tz});
   }
 
   /**

@@ -460,6 +460,52 @@ export function skyTexture() {
   return t;
 }
 
+/** @return {!THREE.CanvasTexture} The sky at sunset: violet overhead, burning orange along the horizon, with clouds lit from below. */
+export function sunsetTexture() {
+  const rng = mulberry32(17);
+  const [c, g] = canvas2d(2048, 512);
+  const sky = g.createLinearGradient(0, 0, 0, 512);
+  for (const [at, color] of [[0, '#2a2a63'], [0.2, '#5a3f86'], [0.34, '#b4527f'], [0.43, '#f0744f'], [0.485, '#ffb454'],
+    [0.5, '#ffd27a'], [0.52, '#c98a66'], [1, '#5d5560']]) sky.addColorStop(at, color);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 2048, 512);
+  for (let i = 0; i < 46; i++) {
+    const [x, y] = [rng() * 2048, 90 + rng() * 135];
+    const [w, h] = [90 + rng() * 260, 3 + rng() * 9];
+    for (const dx of [-2048, 0, 2048]) {
+      for (const [color, lift] of [['rgba(96, 52, 110, 0.5)', -h * 0.6], ['rgba(255, 170, 110, 0.6)', h * 0.4]]) {
+        g.fillStyle = color;
+        g.beginPath();
+        g.ellipse(x + dx, y + lift, w, h, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** @return {!THREE.CanvasTexture} A pane of clear glass in a white frame, with a glint across it. */
+export function glassPaneTexture() {
+  const [c, g] = canvas2d(128, 128);
+  g.fillStyle = 'rgba(190, 232, 250, 0.32)';
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(255, 255, 255, 0.4)';
+  g.beginPath();
+  g.moveTo(20, 108);
+  g.lineTo(80, 14);
+  g.lineTo(104, 14);
+  g.lineTo(44, 108);
+  g.fill();
+  g.strokeStyle = 'rgba(245, 248, 250, 1)';
+  g.lineWidth = 9;
+  g.strokeRect(2, 2, 124, 124);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** @return {!THREE.CanvasTexture} A soft round glow, for the sun and sparks. */
 export function glowTexture() {
   const [c, g] = canvas2d(128, 128);

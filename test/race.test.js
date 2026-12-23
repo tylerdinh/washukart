@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SKYWAY, SKY_CIRCUIT, advanceProgress, buildTrack, elevation, fitProfile, profileLength, skyCircuitPoints,
+import {readFileSync} from 'node:fs';
+import {SKYWAY, SKY_CIRCUIT, advanceProgress, buildTrack, elevation, finished, fitProfile, profileLength,
   standings} from '../src/race.js';
 
 // A 400 m square loop, sampled every 2 m, running clockwise from (0, 0).
@@ -46,19 +47,37 @@ test('a shortcut across a corner carries progress to where it rejoins, lap and a
   assert.deepEqual(p, {index: to, lap: 1});
 });
 
-test('neither sky road puts a wall in front of a kart, and the Sky Circuit meets itself', () => {
-  const loop = buildTrack(skyCircuitPoints(), 2);
-  const sky = fitProfile(SKY_CIRCUIT.profile, loop.count);
-  assert.equal(profileLength(sky), loop.count);
-  assert.equal(elevation(sky, loop.count - 1e-6).toFixed(3), elevation(sky, 0).toFixed(3));
+test('a one-way course ends at its finish, with no way to win by going backward', () => {
+  const run = {...buildTrack([[0, 0], [100, 0], [200, 50]], 2, true), finish: 90};
+  assert.ok(Math.hypot(run.x.at(-1) - 200, run.z.at(-1) - 50) < 0.01, 'it runs to its last point');
+  const p = {index: 3, lap: 0};
+  advanceProgress(run, p, run.x[0] - 5, run.z[0]);
+  assert.deepEqual(p, {index: 0, lap: 0}, 'backing off the start is no lap, back or forward');
+  p.index = 89;
+  assert.equal(finished(p, run, 1), false);
+  advanceProgress(run, p, run.x[92], run.z[92]);
+  assert.equal(finished(p, run, 1), true);
+  p.index = run.count - 2;
+  advanceProgress(run, p, run.x.at(-1), run.z.at(-1));
+  assert.deepEqual(p, {index: run.count - 1, lap: 0}, 'and it stops at its end');
+});
+
+test('neither sky road puts a wall in front of a kart, and each has room for all its pieces', () => {
+  const run = buildTrack(SKY_CIRCUIT.points, 2, true);
+  const sky = SKY_CIRCUIT.profile;
+  assert.ok(profileLength(sky) < SKY_CIRCUIT.finish && SKY_CIRCUIT.finish < run.count - 40, 'it lands, finishes, then pulls up');
+  const {points, step, clearance, at} = JSON.parse(readFileSync(new URL('../src/route.json', import.meta.url), 'utf8'));
+  assert.equal(clearance.length, buildTrack(points, step).count, 'route.json is in step with the route');
+  const skyway = fitProfile(SKYWAY, at.poolIn - at.liftOff);
+  assert.ok(skyway.every(([length]) => length > 0));
   const cut = SKY_CIRCUIT.cut;
-  const across = Math.hypot(loop.x[cut.to] - loop.x[cut.from], loop.z[cut.to] - loop.z[cut.from]);
-  const cutProfile = fitProfile(cut.profile, Math.round(across / loop.step));
-  for (const profile of [SKYWAY, sky, cutProfile]) climbsOnlyByRamps(profile);
+  const across = Math.hypot(run.x[cut.to] - run.x[cut.from], run.z[cut.to] - run.z[cut.from]);
+  const cutProfile = fitProfile(cut.profile, Math.round(across / run.step));
+  for (const profile of [skyway, sky, cutProfile]) climbsOnlyByRamps(profile);
   // The cut meets the deck at the height of the deck at each end.
   assert.ok(Math.abs(elevation(cutProfile, 0) - elevation(sky, cut.from)) < 0.1);
   assert.ok(Math.abs(elevation(cutProfile, profileLength(cutProfile) - 1e-6) - elevation(sky, cut.to)) < 0.3);
-  assert.equal(elevation(SKYWAY, profileLength(SKYWAY) + 1), 0);
+  assert.equal(elevation(skyway, profileLength(skyway) + 1), 0);
 });
 
 /** Walks a profile, failing on any step up, or a gap whose far side isn't below its lip. */

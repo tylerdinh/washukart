@@ -10,6 +10,11 @@ let ctx = null;
 /** Everything heard goes through output; all but the music goes through master first. */
 let output = null;
 let master = null;
+/** A filter over everything, closed down while the player is underwater. */
+let muffler = null;
+/** The muffler's cutoff in air and underwater, in Hz. */
+const CLEAR = 20000;
+const UNDERWATER = 520;
 let engine = null;
 let screech = null;
 
@@ -31,7 +36,10 @@ export function startAudio() {
   if (ctx.state !== 'running') ctx.resume();
   output = ctx.createGain();
   output.gain.value = VOLUME;
-  output.connect(ctx.destination);
+  muffler = ctx.createBiquadFilter();
+  muffler.type = 'lowpass';
+  muffler.frequency.value = CLEAR;
+  output.connect(muffler).connect(ctx.destination);
   master = ctx.createGain();
   master.gain.value = effectsOn ? 1 : 0;
   master.connect(output);
@@ -80,6 +88,14 @@ export function startAudio() {
 export function setEffects(on) {
   effectsOn = on;
   if (master) master.gain.value = on ? 1 : 0;
+}
+
+/**
+ * Muffles everything, as heard from underwater, or clears it again.
+ * @param {boolean} on
+ */
+export function setMuffled(on) {
+  muffler?.frequency.setTargetAtTime(on ? UNDERWATER : CLEAR, ctx.currentTime, 0.06);
 }
 
 /**
@@ -177,7 +193,7 @@ function loadSamples() {
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
  *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind,
- *     smash, roar or ding.
+ *     smash, roar, ding, glass or splash.
  * @param {number=} rate Playback speed, which also shifts the pitch.
  */
 export function play(name, rate = 1) {
@@ -250,6 +266,15 @@ export function play(name, rate = 1) {
   } else if (name === 'smash') {
     noise(0.45, 1200, 200, 0.45);
     [0, 0.05, 0.11].forEach((t0) => tone(180, t0, 0.12, 'square', 0.1, 90));
+  } else if (name === 'glass') {
+    noise(0.7, 7000, 3500, 0.5);
+    // Shards ringing as they fall.
+    for (let i = 0; i < 14; i++) {
+      tone(2200 + Math.random() * 4200, 0.02 + Math.random() * 0.5, 0.12 + Math.random() * 0.2, 'triangle', 0.05);
+    }
+  } else if (name === 'splash') {
+    noise(0.9, 1800, 260, 0.6);
+    tone(160, 0, 0.35, 'sine', 0.2, 55);
   } else if (name === 'hype' || name === 'roar') {
     tone(95, 0, 0.9, 'sawtooth', 0.2, 60);
     tone(142, 0.02, 0.8, 'sawtooth', 0.12, 80);

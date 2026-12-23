@@ -10,7 +10,10 @@
  *   tx: !Float32Array, tz: !Float32Array,
  *   count: number, step: number, length: number,
  *   shortcuts: !Array<!Shortcut>,
+ *   open: boolean, line: number, finish: number,
  * }}
+ * An open track runs once from its start to its end rather than round in
+ * laps: line is the sample of its start line and finish that of its finish.
  */
 export let Track;
 
@@ -25,42 +28,46 @@ export let Shortcut;
 const SHORTCUT_REACH = 6;
 
 /**
- * Samples a closed Catmull-Rom curve through the points at equal spacing.
+ * Samples a Catmull-Rom curve through the points at equal spacing, closed
+ * unless it's open.
  * Sample 0 is the first point; the tangent (tx, tz) is a unit vector in the
  * direction of travel, and the left-hand normal is (tz, -tx).
  * @param {!Array<!Array<number>>} points [x, z] control points, in order.
  * @param {number} step Distance between samples.
+ * @param {boolean=} open Whether it runs from the first point to the last
+ *     and stops there.
  * @return {!Track}
  */
-export function buildTrack(points, step) {
+export function buildTrack(points, step, open = false) {
   const n = points.length;
   const dense = [];
   const PER_SEGMENT = 64;
-  for (let i = 0; i < n; i++) {
-    const p0 = points[(i - 1 + n) % n];
-    const p1 = points[i];
-    const p2 = points[(i + 1) % n];
-    const p3 = points[(i + 2) % n];
+  const point = (i) => points[open ? Math.max(0, Math.min(n - 1, i)) : (i + n) % n];
+  for (let i = 0; i < (open ? n - 1 : n); i++) {
+    const [p0, p1, p2, p3] = [point(i - 1), point(i), point(i + 1), point(i + 2)];
     for (let k = 0; k < PER_SEGMENT; k++) {
       const t = k / PER_SEGMENT;
       dense.push([catmullRom(p0[0], p1[0], p2[0], p3[0], t), catmullRom(p0[1], p1[1], p2[1], p3[1], t)]);
     }
   }
+  if (open) dense.push(points[n - 1]);
   const cumulative = [0];
-  for (let i = 1; i <= dense.length; i++) {
+  for (let i = 1; i < dense.length + (open ? 0 : 1); i++) {
     const a = dense[i - 1];
     const b = dense[i % dense.length];
     cumulative.push(cumulative[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
-  const total = cumulative[dense.length];
-  const count = Math.round(total / step);
-  const realStep = total / count;
+  const total = cumulative.at(-1);
+  // An open curve has a sample at each end; a closed one's last leads back to its first.
+  const pieces = Math.round(total / step);
+  const count = open ? pieces + 1 : pieces;
+  const realStep = total / pieces;
   const x = new Float32Array(count);
   const z = new Float32Array(count);
   let j = 0;
   for (let i = 0; i < count; i++) {
     const s = i * realStep;
-    while (cumulative[j + 1] < s) j++;
+    while (j < cumulative.length - 2 && cumulative[j + 1] < s) j++;
     const a = dense[j];
     const b = dense[(j + 1) % dense.length];
     const f = (s - cumulative[j]) / (cumulative[j + 1] - cumulative[j]);
@@ -70,13 +77,14 @@ export function buildTrack(points, step) {
   const tx = new Float32Array(count);
   const tz = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const dx = x[(i + 1) % count] - x[(i - 1 + count) % count];
-    const dz = z[(i + 1) % count] - z[(i - 1 + count) % count];
+    const [before, after] = open ? [Math.max(0, i - 1), Math.min(count - 1, i + 1)] : [(i - 1 + count) % count, (i + 1) % count];
+    const dx = x[after] - x[before];
+    const dz = z[after] - z[before];
     const len = Math.hypot(dx, dz);
     tx[i] = dx / len;
     tz[i] = dz / len;
   }
-  return {x, z, tx, tz, count, step: realStep, length: total, shortcuts: []};
+  return {x, z, tx, tz, count, step: realStep, length: total, shortcuts: [], open, line: 0, finish: open ? count - 1 : 0};
 }
 
 /**
@@ -139,53 +147,65 @@ export function halfWidths(track) {
 }
 
 /**
- * The Skyway: a stretch of the route lifted into the sky above campus, as
+ * The Skyway: the stretch of the campus route lifted into the sky, from the
+ * garage's ramp on Forsyth to the roof of Sumers Recreation Center, as
  * [length in samples, height at its start, height at its end, how it gets
  * there, options] for each piece in turn: ease (smoothly), line
- * (straight), wave (rolling bumps, options.count of them options.amp high,
- * each crest a launch), or gap (open air, nothing to land on). Each gap's
- * far side is lower than its lip, so a kart never meets a wall; one too
- * slow to clear it falls. The landings run long enough to catch a kart at
- * full boost. Other options: open (no rails, so a wide line risks
- * falling), wide (the track's half width there), edgePads (boost pads
- * along alternate outer edges, tempting a kart toward the drop), and on a
- * gap, hoops (how many hang along the boosted flight over it).
+ * (straight), climb (ever steeper), wave (rolling bumps, options.count of
+ * them options.amp high, each crest a launch), or gap (open air, nothing to
+ * land on). Each gap's far side is lower than its lip, so a kart never meets
+ * a wall; one too slow to clear it falls. The landings run long enough to
+ * catch a kart at full boost. One piece's length may be null, to fill
+ * whatever is left. Other options: open (no rails, so a wide line risks
+ * falling), wide (the track's half width there), edgePads (boost pads along
+ * alternate outer edges, tempting a kart toward the drop), boosts (a row of
+ * pads across it every so many samples), and on a gap,
+ * hoops (how many hang along the boosted flight over it) and aim (a flight
+ * steered to come down so many samples past the gap, however fast it left).
  * @type {!Array<!Array<(number|string|null)>>}
  */
 export const SKYWAY = [
-  [20, 0, 10, 'ease'],
-  [6, 10, 10, 'line'],
-  [3, 10, 11.3, 'line'],
-  [7, null, null, 'gap'],
-  [30, 9, 5, 'ease'],
-  [6, 5, 5, 'line'],
-  [3, 5, 6.3, 'line'],
-  [7, null, null, 'gap'],
-  [30, 4, 0, 'ease'],
+  [20, 0, 10, 'ease'], [10, 10, 10, 'line'], [3, 10, 11.3, 'line'], [7, null, null, 'gap'], [30, 9, 5, 'ease'],
+  [50, 5, 5, 'wave', {amp: 1.2, count: 4}], [16, 5, 5, 'line'],
+  [34, 5, 13, 'ease'], [12, 13, 13, 'line'], [3, 13, 14.4, 'line'], [9, null, null, 'gap', {hoops: 2}],
+  [46, 11.5, 6, 'ease'], [60, 6, 6, 'line', {open: true, edgePads: true}], [20, 6, 6, 'line'],
+  // Up over Francis Field, and off the end above Sumers's glass roof.
+  [60, 6, 21, 'ease'], [null, 21, 21, 'line'], [7, null, null, 'gap', {hoops: 0}],
 ];
 
 /**
- * The Sky Circuit: a loop high over campus built for tricks and drifting.
- * Its shape is a closed curve through points, in meters, set down over the
- * middle of campus clear of its tall buildings: center x and z, and a turn.
- * Its height, above the highest ground under it, is in pieces as SKYWAY's,
- * the last running to the end of the lap: two kickers over gaps down the
- * main straight, a wide downhill sweeper and an S-bend for drifting, a
- * climb to the top, and a big drop down the back straight to the line.
+ * The Sky Circuit: a one-way run from high over campus to the ground. A lap
+ * of kickers, a wide downhill sweeper and an S-bend for drifting leads out
+ * over the East End, up one huge ramp and off the top; a long fall ends on
+ * Brookings Hall's roof, where a last ramp throws the karts west over the
+ * Quad, into the sunset, to the lawn by Olin Library and the finish.
+ * Its shape is a curve through points, and its deck's height, above base, is
+ * in pieces as SKYWAY's; past the last piece it runs on the ground.
  */
 export const SKY_CIRCUIT = {
-  points: [[0, 0], [180, 0], [250, -30], [280, -100], [250, -170], [170, -200], [80, -180], [20, -130],
-    [-40, -160], [-120, -180], [-190, -140], [-210, -60], [-160, 0], [-80, 10]],
-  at: [150, -50, Math.PI],
+  points: [[232, -48], [190, -49.5], [150, -50], [-30, -50], [-100, -20], [-130, 50], [-100, 120], [-20, 150], [70, 130],
+    [130, 80], [190, 110], [270, 130], [340, 90], [362, 10], [385, -52], [450, -88], [525, -62], [600, -40], [668, -72],
+    [706, -140], [722, -220], [738, -300], [736, -360], [700, -398], [640, -388], [580, -366.3], [508, -340.2],
+    [347, -276.2], [323, -267.5], [299, -258.8], [165, -214.5], [132, -206.5], [98, -206], [66, -213], [42, -228], [27, -250],
+    [13, -274], [-6, -300]],
+  /** The samples of its start line and its finish. */
+  line: 16,
+  finish: 1236,
+  /** The height its deck is measured up from, in the campus's own meters: clear of the roofs it passes over. */
+  base: 31,
   profile: [
-    // The mega jump: a tall kicker over a long gap with hoops, landing on a long downhill, for the
-    // biggest combos on the track.
-    [16, 20, 20, 'line'], [4, 20, 23, 'line'], [24, null, null, 'gap', {hoops: 3}], [54, 16, 9, 'ease'],
+    // The mega jump: a tall kicker over a long gap with hoops, landing on a long downhill, for big combos early.
+    [57, 20, 20, 'line'], [4, 20, 23, 'line'], [24, null, null, 'gap', {hoops: 3}], [54, 16, 9, 'ease'],
     [60, 9, 6, 'ease', {open: true, wide: 11, edgePads: true}], [49, 6, 6, 'line', {open: true, wide: 11}],
     [60, 6, 18, 'ease'], [30, 18, 18, 'line'],
     [74, 18, 18, 'line', {open: true, wide: 11}], [83, 18, 12, 'wave', {amp: 1.4, count: 6}],
-    [82, 12, 24, 'ease'], [6, 24, 24, 'line'],
-    [3, 24, 25.4, 'line'], [9, null, null, 'gap', {hoops: 3}], [null, 22, 20, 'ease'],
+    // Out over the East End.
+    [6, 12, 12, 'line'], [3, 12, 13.4, 'line'], [9, null, null, 'gap', {hoops: 2}], [45, 10.5, 5, 'ease'],
+    [92, 5, 5, 'line', {open: true, wide: 11, edgePads: true}], [76, 5, 5, 'wave', {amp: 1.3, count: 5}],
+    [80, 5, 12, 'ease'], [41, 12, 12, 'line'], [73, 12, 12, 'line', {wide: 10}],
+    // The huge ramp, the fall, Brookings's roof and the leap into the sunset.
+    [85, 12, 52, 'climb', {boosts: 20}], [87, null, null, 'gap', {aim: 4, hoops: 4}],
+    [13, 5.8, 5.8, 'line'], [12, 5.8, 13.8, 'line'], [69, null, null, 'gap', {aim: 4, hoops: 3}],
   ],
   /**
    * A cut across the inside of the downhill sweeper: a narrow deck with no
@@ -193,21 +213,15 @@ export const SKY_CIRCUIT = {
    * along it, in 2 m samples: a kicker over a gap halfway, so only a kart
    * with speed makes it across.
    */
-  cut: {from: 98, to: 217, half: 2.8, profile: [
+  cut: {from: 139, to: 258, half: 2.8, profile: [
     [40, 9, 8.4, 'line'], [3, 8.4, 9.4, 'line'], [6, null, null, 'gap'], [null, 7.6, 6.9, 'ease'],
   ]},
 };
 
-/** @return {!Array<!Array<number>>} The Sky Circuit's control points, set down over campus. */
-export function skyCircuitPoints() {
-  const [cx, cz, a] = SKY_CIRCUIT.at;
-  return SKY_CIRCUIT.points.map(([x, z]) => [cx + x * Math.cos(a) - z * Math.sin(a), cz + x * Math.sin(a) + z * Math.cos(a)]);
-}
-
 /**
- * A profile whose last piece, of no set length, runs to the end of a lap.
+ * A profile whose one piece of no set length fills whatever is left.
  * @param {!Array<!Array<(number|string|null)>>} profile
- * @param {number} count Samples in the lap.
+ * @param {number} count Samples the whole of it runs.
  * @return {!Array<!Array<(number|string|null)>>}
  */
 export function fitProfile(profile, count) {
@@ -237,7 +251,7 @@ export function elevation(profile, s) {
       if (how === 'gap') return null;
       const u = (s - at) / length;
       if (how === 'wave') return from + (to - from) * u + options.amp / 2 * (1 - Math.cos(2 * Math.PI * options.count * u));
-      return from + (to - from) * (how === 'ease' ? u * u * (3 - 2 * u) : u);
+      return from + (to - from) * (how === 'ease' ? u * u * (3 - 2 * u) : how === 'climb' ? u * u : u);
     }
     at += length;
   }
@@ -327,6 +341,7 @@ export function advanceProgress(track, progress, x, z, reach = 30) {
   let best = 0;
   let bestD = Infinity;
   for (let k = -BEHIND; k <= AHEAD; k++) {
+    if (track.open && (progress.index + k < 0 || progress.index + k >= track.count)) continue;
     const i = (((progress.index + k) % track.count) + track.count) % track.count;
     const d = (track.x[i] - x) ** 2 + (track.z[i] - z) ** 2;
     if (d < bestD) [best, bestD] = [k, d];
@@ -347,6 +362,25 @@ export function advanceProgress(track, progress, x, z, reach = 30) {
  */
 export function covered(progress, track) {
   return (progress.lap * track.count + progress.index) * track.step;
+}
+
+/**
+ * @param {!Progress} progress
+ * @param {!Track} track
+ * @param {number} laps How many a race on a closed track runs.
+ * @return {boolean} Whether a racer has come as far as the finish.
+ */
+export function finished(progress, track, laps) {
+  return track.open ? progress.index >= track.finish : progress.lap >= laps;
+}
+
+/**
+ * @param {!Track} track
+ * @param {number} laps How many a race on a closed track runs.
+ * @return {number} Meters from the start line to the finish.
+ */
+export function raceLength(track, laps) {
+  return track.open ? (track.finish - track.line) * track.step : track.length * laps;
 }
 
 /**
