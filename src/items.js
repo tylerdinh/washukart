@@ -98,6 +98,7 @@ export class Items {
 
   /** Empties the track of everything thrown, dropped, towed and spreading. */
   clear() {
+    for (const {owner} of this.shuttles || []) owner.kart.heavy = false;
     for (const list of [this.tenders, this.bunnies, this.paint, this.couches, this.shuttles, this.roars, this.cups]) {
       for (const thing of list || []) thing.mesh.removeFromParent();
     }
@@ -250,7 +251,8 @@ export class Items {
         shuttle.hit.add(r);
         this.strike(r, onEvent);
       }
-      if (shuttle.age > SHUTTLE_TIME) this.remove(this.shuttles, shuttle);
+      k.heavy = shuttle.age <= SHUTTLE_TIME;
+      if (!k.heavy) this.remove(this.shuttles, shuttle);
     }
     for (const roar of [...this.roars]) {
       roar.age += dt;

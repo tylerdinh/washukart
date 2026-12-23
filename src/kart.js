@@ -214,6 +214,8 @@ export class Kart {
     this.driftHeld = false;
     this.boostTime = 0;
     this.spinTime = 0;
+    /** @type {boolean} Whether it's aboard the shuttle, and gives no ground to other karts. */
+    this.heavy = false;
     this.stallTime = 0;
     /** @type {?{nx: number, nz: number, time: number}} The wall just hit, the way it faces, and how long it still turns the kart. */
     this.wall = null;
@@ -777,7 +779,8 @@ export class Kart {
   }
 
   /**
-   * Pushes two karts apart if they overlap.
+   * Pushes two karts apart if they overlap. One aboard the shuttle gives no
+   * ground, so the other takes all of it.
    * @param {!Kart} other
    * @return {boolean} Whether they touched.
    */
@@ -788,17 +791,19 @@ export class Kart {
     if (d >= RADIUS * 2 || d === 0 || Math.abs(other.y - this.y) > RADIUS * 2) return false;
     const nx = dx / d;
     const nz = dz / d;
-    const push = (RADIUS * 2 - d) / 2;
-    this.x -= nx * push;
-    this.z -= nz * push;
-    other.x += nx * push;
-    other.z += nz * push;
+    const push = RADIUS * 2 - d;
+    const mine = this.heavy === other.heavy ? 0.5 : this.heavy ? 0 : 1;
+    const theirs = 1 - mine;
+    this.x -= nx * push * mine;
+    this.z -= nz * push * mine;
+    other.x += nx * push * theirs;
+    other.z += nz * push * theirs;
     const rel = (other.vx - this.vx) * nx + (other.vz - this.vz) * nz;
     if (rel < 0) {
-      this.vx += rel * nx * 0.6;
-      this.vz += rel * nz * 0.6;
-      other.vx -= rel * nx * 0.6;
-      other.vz -= rel * nz * 0.6;
+      this.vx += rel * nx * 1.2 * mine;
+      this.vz += rel * nz * 1.2 * mine;
+      other.vx -= rel * nx * 1.2 * theirs;
+      other.vz -= rel * nz * 1.2 * theirs;
     }
     return true;
   }
