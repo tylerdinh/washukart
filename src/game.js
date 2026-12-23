@@ -12,7 +12,7 @@ import {Course} from './course.js';
 import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
-import {duckMusic, musicPlaying, playMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
+import {duckMusic, musicPlaying, playMusic, preloadMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, leapOf, nearTrack, ordinal,
@@ -1769,6 +1769,7 @@ function countDown(dt) {
   flash('Go!', 0.9);
   play('go');
   playMusic(state.track.id === 'sky' ? 'sky' : 'race');
+  preloadMusic(['won', 'lost']);
   learn('drive');
   const k = state.player.kart;
   if (state.gasAt != null && state.gasAt <= ROCKET_WINDOW) {

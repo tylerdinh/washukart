@@ -26,6 +26,9 @@ const TRACKS = {
 /** Tracks that play once, and what follows them. */
 const THEN = {won: 'results', lost: 'results'};
 
+/** @type {!Map<string, !HTMLAudioElement>} Tracks loaded ahead of time, to start the moment they're called for. */
+const ready = new Map();
+
 /** @type {?string} */
 let playing = null;
 /** @type {?{audio: !HTMLAudioElement, gain: !GainNode}} */
@@ -90,6 +93,26 @@ function ensureChain() {
   return chain;
 }
 
+/** @return {!HTMLAudioElement} A track's player. */
+function player(name) {
+  return new Audio(new URL(`./music/${TRACKS[name]}.mp3`, import.meta.url).href);
+}
+
+/**
+ * Loads tracks ahead of time, so they start on cue on a slow connection.
+ * @param {!Array<string>} names As in playMusic.
+ */
+export function preloadMusic(names) {
+  if (!wanted) return;
+  for (const name of names) {
+    if (ready.has(name)) continue;
+    const audio = player(name);
+    audio.preload = 'auto';
+    audio.load();
+    ready.set(name, audio);
+  }
+}
+
 /**
  * Fades to a track, or to silence.
  * @param {?string} name title, menu, free, race (the Campus Loop), sky (the Sky Circuit), won, lost,
@@ -109,8 +132,9 @@ export function playMusic(name) {
     current = null;
   }
   if (!name) return;
-  const file = TRACKS[name];
-  const audio = new Audio(new URL(`./music/${file}.mp3`, import.meta.url).href);
+  const audio = ready.get(name) || player(name);
+  // Each player can feed the sound bus only once.
+  ready.delete(name);
   audio.loop = !THEN[name];
   // Sped up for the final lap without going up in key.
   audio.preservesPitch = true;
