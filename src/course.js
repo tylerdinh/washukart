@@ -59,10 +59,11 @@ const KART_RADIUS = 1.1;
 /**
  * A spring pad: its half length and half width, how fast it pops a kart up
  * (about a second and a half of air in the sky, a little over a second on
- * the ground, where straights are shorter), and how long before it pops the
- * same kart again.
+ * the ground, where straights are shorter), how long before it pops the
+ * same kart again, how fast one in the air is turned along the road, and the
+ * most it's turned in toward the middle, in radians.
  */
-const SPRING = {halfLength: 1.6, halfWidth: 1.6, pop: 9, groundPop: 7, again: 0.8};
+const SPRING = {halfLength: 1.6, halfWidth: 1.6, pop: 9, groundPop: 7, again: 0.8, turn: 0.9, inward: 0.15};
 /** The golf cart: its speed along its beat, in m/s, how close a kart's middle comes to hit it, and how long it's gone once sent flying. */
 const CART = {speed: 3.2, reach: 1.9, away: 4};
 /** A puddle's radius, in meters. */
@@ -133,6 +134,8 @@ export class Course {
     this.addRails();
     this.springs = [];
     this.springTimes = new Map();
+    /** @type {!Set<!Object>} Karts in the air off a spring pad. */
+    this.sprung = new Set();
     this.addSprings();
     this.itemRows = this.chooseItemRows();
     this.group.add(gantry(track, track.line, world, (x, z) => this.floorAt(x, z), this.sky));
@@ -1048,8 +1051,35 @@ export class Course {
       k.launched = true;
       k.events.push('spring');
       this.springTimes.set(k, this.time);
+      this.sprung.add(k);
       return;
     }
+  }
+
+  /**
+   * Turns a kart in the air off a spring pad along with the road, since it
+   * can't steer and a bend would put it into the barrier.
+   * @param {!Object} r The racer.
+   * @param {number} dt
+   */
+  carry({kart: k, progress}, dt) {
+    if (!this.sprung.has(k)) return;
+    if (!k.launched) {
+      this.sprung.delete(k);
+      return;
+    }
+    const t = this.track;
+    const i = progress.index;
+    const side = (k.x - t.x[i]) * t.tz[i] - (k.z - t.z[i]) * t.tx[i];
+    const inward = Math.max(-SPRING.inward, Math.min(SPRING.inward, side * 0.03));
+    let turn = Math.atan2(t.tz[i], t.tx[i]) + inward - Math.atan2(k.vz, k.vx);
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    // One bounced backward, or thrown clear of the road, is on its own.
+    if (Math.abs(turn) > Math.PI / 2 || Math.abs(side) > this.half[i] + BARRIER_OFFSET) return;
+    const step = Math.max(-SPRING.turn * dt, Math.min(SPRING.turn * dt, turn));
+    const [cos, sin] = [Math.cos(step), Math.sin(step)];
+    [k.vx, k.vz] = [k.vx * cos - k.vz * sin, k.vx * sin + k.vz * cos];
+    k.heading += step;
   }
 
   /**
@@ -1100,6 +1130,7 @@ export class Course {
       for (const b of this.barricades) if (b.down <= 0) this.hitBarricade(b, k);
       this.skyway.passHoops(k);
       this.spring(k);
+      this.carry(r, dt);
       if (!k.grounded || this.time - (this.padTimes.get(k) ?? -1) < 0.6) continue;
       for (const p of this.pads) {
         const [dx, dz] = [k.x - p.x, k.z - p.z];

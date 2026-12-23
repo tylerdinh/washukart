@@ -23,9 +23,9 @@ const BASIN = 110.8;
 const BACK = {half: 6.7, lanes: 5};
 /**
  * The ramp out: its length, how far it ends above the water, and how fast it
- * throws karts upward, at least, in m/s, with the hoops along their flight.
+ * throws karts upward, in m/s, with the hoops along their flight.
  */
-const RAMP = {length: 21, over: 2.4, climb: 10.5, hoops: 2};
+const RAMP = {length: 21, over: 2.4, climb: 12.5, hoops: 2};
 /** The window out: how high it is, and half its width. */
 const WINDOW = {height: 5.8, half: 7.2};
 /** Rails that funnel karts on the ramp in through the window: how far back they start, and their half gap, height and top. */

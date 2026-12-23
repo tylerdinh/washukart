@@ -53,7 +53,7 @@ const BOOSTED = {speed: 36, climb: 7.8, gravity: 12};
 const EDGE_PAD_EVERY = 12;
 /**
  * A flight steered to where it comes down: how fast a kart leaves the lip
- * upward, in m/s, at least; the seconds over which the steering takes hold;
+ * upward, in m/s; the seconds over which the steering takes hold;
  * the most it moves a kart across, in meters, so a pack comes down side by
  * side; how close to the lip it catches one, in meters along and up; and
  * how many seconds before touchdown it lets go.
@@ -66,6 +66,10 @@ const ROW = [-0.6, 0, 0.6];
 /** The boost and hype a kart earns flying through a hoop. */
 const HOOP_BOOST = 0.8;
 const HOOP_HYPE = 0.06;
+/** Seconds a hoop flashes after a kart flies through it, and how much it swells. */
+const HOOP_FLASH = {time: 0.4, swell: 0.2};
+const HOOP_COLOR = new THREE.Color('#ffd84a');
+const HOOP_LIT = new THREE.Color('#ffffff');
 /** Samples either side of a gap, or of a kicker, too lively for item boxes. */
 const NEAR_GAP = 14;
 const NEAR_KICKER = 8;
@@ -95,7 +99,10 @@ export class Skyway {
     this.pads = [];
     /** @type {!Array<!Object>} Its cuts, from addCut. */
     this.cuts = [];
-    /** @type {!Array<{center: !THREE.Vector3, tx: number, tz: number}>} Its hoops, facing along the route. */
+    /**
+     * Its hoops, facing along the route, and how far each still has to go in its flash, from 1 to 0.
+     * @type {!Array<{center: !THREE.Vector3, tx: number, tz: number, ring: !THREE.Mesh, flash: number}>}
+     */
     this.hoops = [];
     /** @type {!WeakMap<!Object, !Array<number>>} Which side of each hoop each kart was last on. */
     this.hoopSides = new WeakMap();
@@ -371,8 +378,9 @@ export class Skyway {
       const side = (k.x - flight.start.x) * flight.side.x + (k.z - flight.start.z) * flight.side.z;
       on = {flight, lane: Math.max(-1, Math.min(1, side / flight.half)) * AIM.lane, age: 0};
       this.flying.set(k, on);
-      // Every kart gets the air the ramp promises, however slowly it took it.
-      k.vy = Math.max(k.vy, flight.climb);
+      // Every kart gets the air the ramp promises, however fast it took it, so
+      // the hoops hang on its way.
+      k.vy = flight.climb;
     }
     k.steered = true;
     on.age += dt;
@@ -416,7 +424,7 @@ export class Skyway {
    * @param {number} b The one it comes down at, in the middle of the track.
    * @param {!THREE.Vector3} start The lip's middle.
    * @param {number} y The height it comes down at.
-   * @param {number} climb How fast karts leave the lip upward, at least, in m/s.
+   * @param {number} climb How fast karts leave the lip upward, in m/s.
    * @param {number} hoops How many to hang along it.
    */
   addFlight(a, b, start, y, climb, hoops) {
@@ -742,11 +750,11 @@ export class Skyway {
   /** Hangs a hoop at a point, facing along (tx, tz). */
   addHoop(center, tx, tz) {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(HOOP.radius, 0.3, 10, 40),
-        new THREE.MeshBasicMaterial({color: '#ffd84a'}));
+        new THREE.MeshBasicMaterial({color: HOOP_COLOR}));
     ring.position.copy(center);
     ring.rotation.y = -Math.atan2(tz, tx) + Math.PI / 2;
     this.group.add(ring);
-    this.hoops.push({center, tx, tz});
+    this.hoops.push({center, tx, tz, ring, flash: 0});
   }
 
   /**
@@ -765,6 +773,7 @@ export class Skyway {
           k.boost(HOOP_BOOST);
           k.addHype(HOOP_HYPE);
           k.events.push('hoop');
+          h.flash = 1;
         }
       }
       last[n] = ahead;
@@ -804,10 +813,18 @@ export class Skyway {
   }
 
   /**
-   * Runs the chevrons along the deck.
+   * Runs the chevrons along the deck, and plays out the hoops' flashes.
    * @param {number} time Seconds.
    */
   update(time) {
+    const dt = time - (this.updated ?? time);
+    this.updated = time;
+    for (const h of this.hoops) {
+      if (h.flash <= 0) continue;
+      h.flash = Math.max(0, h.flash - dt / HOOP_FLASH.time);
+      h.ring.scale.setScalar(1 + HOOP_FLASH.swell * Math.sin(h.flash * Math.PI));
+      h.ring.material.color.lerpColors(HOOP_COLOR, HOOP_LIT, h.flash);
+    }
     for (const m of this.chevronMaterials) m.map.offset.y = -(time * CHEVRONS.speed / CHEVRONS.every) % 1;
   }
 }
