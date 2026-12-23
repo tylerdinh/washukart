@@ -48,11 +48,12 @@ const BOOSTED = {speed: 36, climb: 7.8, gravity: 12};
 const EDGE_PAD_EVERY = 12;
 /**
  * A flight steered to where it comes down: how fast a kart leaves the lip
- * upward, in m/s, for hanging its hoops; the seconds over which the steering
- * takes hold; the most it moves a kart across, in meters, so a pack comes
- * down side by side; and how far past the lip it still catches one, in samples.
+ * upward, in m/s, at least; the seconds over which the steering takes hold;
+ * the most it moves a kart across, in meters, so a pack comes down side by
+ * side; how close to the lip it catches one, in meters along and up; and
+ * how many seconds before touchdown it lets go.
  */
-const AIM = {climb: 13.5, ease: 0.35, lane: 3.2, catch: 12};
+const AIM = {climb: 13.5, ease: 0.35, lane: 3.2, catch: 16, height: 7, release: 0.3};
 /** Samples short of a long flight's lip that a reset puts a racer back at. */
 const RUN_UP = 10;
 /** Samples between the pads of a row across a deck, as a share of its half width. */
@@ -313,9 +314,8 @@ export class Skyway {
    * @return {number} The sample to set it down at; i itself off those flights.
    */
   runUp(i) {
-    const s = (i - this.start + this.track.count) % this.track.count;
-    const flight = this.flights.find((f) => s >= f.from && s < f.end);
-    return flight ? this.sample(flight.from - RUN_UP) : i;
+    const flight = this.flights.find((f) => i >= f.a && i < f.b);
+    return flight ? flight.a - RUN_UP : i;
   }
 
   /**
@@ -359,11 +359,15 @@ export class Skyway {
     }
     let on = this.flying.get(k);
     if (!on) {
-      const at = this.flights.length ? this.locate(k.x, k.z, DECK_EDGE + 3) : null;
-      const flight = at && this.flights.find((f) => at.s >= f.from - 1 && at.s < f.from + AIM.catch);
+      const past = (f) => (k.x - f.start.x) * f.dx + (k.z - f.start.z) * f.dz;
+      const flight = this.flights.find((f) => Math.abs(k.y - f.start.y) < AIM.height && past(f) > -3 && past(f) < AIM.catch &&
+          Math.hypot(k.x - f.start.x, k.z - f.start.z) < AIM.catch && k.vx * f.dx + k.vz * f.dz > 0);
       if (!flight) return false;
-      on = {flight, lane: Math.max(-1, Math.min(1, at.side / this.half[at.i])) * AIM.lane, age: 0};
+      const side = (k.x - flight.start.x) * flight.side.x + (k.z - flight.start.z) * flight.side.z;
+      on = {flight, lane: Math.max(-1, Math.min(1, side / flight.half)) * AIM.lane, age: 0};
       this.flying.set(k, on);
+      // Every kart gets the air the ramp promises, however slowly it took it.
+      k.vy = Math.max(k.vy, flight.climb);
     }
     k.steered = true;
     on.age += dt;
@@ -371,6 +375,8 @@ export class Skyway {
     const drop = Math.max(0, k.vy * k.vy + 2 * AIR_GRAVITY * (k.y - to.y));
     const left = Math.max(0.05, (k.vy + Math.sqrt(drop)) / AIR_GRAVITY);
     const hold = Math.min(1, on.age / AIM.ease);
+    // On its line by now: steered to the last instant, it would brake to a stop over the spot.
+    if (left < AIM.release) return true;
     k.vx += ((to.x + side.x * on.lane - k.x) / left - k.vx) * hold;
     k.vz += ((to.z + side.z * on.lane - k.z) / left - k.vz) * hold;
     const turn = Math.atan2(k.vz, k.vx) - k.heading;
@@ -384,20 +390,45 @@ export class Skyway {
    * @param {number} from Samples in to the lip.
    * @param {number} to Samples in to where it comes down.
    * @param {number} lip The lip's height above the base.
-   * @return {!Object}
+   * @param {number} hoops How many to hang along it.
    */
-  planFlight(from, to, lip) {
+  planFlight(from, to, lip, hoops) {
     const t = this.track;
-    const start = this.point(from, 0, lip);
     const i = (this.start + to) % t.count;
-    const end = new THREE.Vector3(t.x[i], 0, t.z[i]);
     const h = to <= this.length ? this.elevation(to) : null;
-    end.y = h === null ? this.world.groundAt(end.x, end.z) : this.top(end.x, end.z, h);
-    const time = (AIM.climb + Math.sqrt(AIM.climb ** 2 + 2 * AIR_GRAVITY * (start.y - end.y))) / AIR_GRAVITY;
-    const [dx, dz] = [end.x - start.x, end.z - start.z];
+    const y = h === null ? this.landing(t.x[i], t.z[i]) : this.top(t.x[i], t.z[i], h);
+    this.addFlight(this.sample(from), i, this.point(from, 0, lip), y, AIM.climb, hoops);
+  }
+
+  /** @return {number} What a kart falling at (x, z), off the deck, comes down on: the water or the ground. */
+  landing(x, z) {
+    return this.world.waterAt(x, z) ?? this.world.groundAt(x, z);
+  }
+
+  /**
+   * Adds a steered flight.
+   * @param {number} a The route sample its lip is at.
+   * @param {number} b The one it comes down at, in the middle of the track.
+   * @param {!THREE.Vector3} start The lip's middle.
+   * @param {number} y The height it comes down at.
+   * @param {number} climb How fast karts leave the lip upward, at least, in m/s.
+   * @param {number} hoops How many to hang along it.
+   */
+  addFlight(a, b, start, y, climb, hoops) {
+    const t = this.track;
+    const to = new THREE.Vector3(t.x[b], y, t.z[b]);
+    const time = (climb + Math.sqrt(climb ** 2 + 2 * AIR_GRAVITY * (start.y - y))) / AIR_GRAVITY;
+    const [dx, dz] = [to.x - start.x, to.z - start.z];
     const d = Math.hypot(dx, dz);
+    const [ux, uz] = [dx / d, dz / d];
     // Its left, as the deck's.
-    return {from, end: to, to: end, start, time, dx: dx / d, dz: dz / d, side: {x: dz / d, z: -dx / d}};
+    this.flights.push({a, b, start, to, climb, dx: ux, dz: uz, side: {x: uz, z: -ux}, half: this.half[a]});
+    for (let n = 1; n <= hoops; n++) {
+      const u = n / (hoops + 1);
+      const at = start.clone().lerp(to, u);
+      at.y = start.y + 0.6 + climb * time * u - AIR_GRAVITY / 2 * (time * u) ** 2;
+      this.addHoop(at, ux, uz);
+    }
   }
 
   /**
@@ -504,15 +535,7 @@ export class Skyway {
     let lip = 0;
     for (const [length, from, to, how, options] of this.profile) {
       if (how === 'gap' && options?.aim != null) {
-        const flight = this.planFlight(at, at + length + options.aim, lip);
-        this.flights.push(flight);
-        for (let n = 1; n <= options.hoops; n++) {
-          const u = n / (options.hoops + 1);
-          const t = flight.time * u;
-          const center = flight.start.clone().lerp(flight.to, u);
-          center.y = flight.start.y + 0.6 + AIM.climb * t - AIR_GRAVITY / 2 * t * t;
-          this.addHoop(center, flight.dx, flight.dz);
-        }
+        this.planFlight(at, at + length + options.aim, lip, options.hoops);
       } else if (how === 'gap') {
         const hoops = options?.hoops ?? 1;
         for (let n = 1; n <= hoops; n++) {

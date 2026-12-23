@@ -148,7 +148,8 @@ export function halfWidths(track) {
 
 /**
  * The Skyway: the stretch of the campus route lifted into the sky, from the
- * garage's ramp on Forsyth to the roof of Sumers Recreation Center, as
+ * garage's ramp on Forsyth to the big ramp facing Sumers Recreation Center,
+ * which skywayProfile adds, as
  * [length in samples, height at its start, height at its end, how it gets
  * there, options] for each piece in turn: ease (smoothly), line
  * (straight), climb (ever steeper), wave (rolling bumps, options.count of
@@ -164,14 +165,30 @@ export function halfWidths(track) {
  * steered to come down so many samples past the gap, however fast it left).
  * @type {!Array<!Array<(number|string|null)>>}
  */
-export const SKYWAY = [
+const SKYWAY = [
   [20, 0, 10, 'ease'], [10, 10, 10, 'line'], [3, 10, 11.3, 'line'], [7, null, null, 'gap'], [30, 9, 5, 'ease'],
-  [50, 5, 5, 'wave', {amp: 1.2, count: 4}], [16, 5, 5, 'line'],
-  [34, 5, 13, 'ease'], [12, 13, 13, 'line'], [3, 13, 14.4, 'line'], [9, null, null, 'gap', {hoops: 2}],
-  [46, 11.5, 6, 'ease'], [60, 6, 6, 'line', {open: true, edgePads: true}], [20, 6, 6, 'line'],
-  // Up over Francis Field, and off the end above Sumers's glass roof.
-  [60, 6, 21, 'ease'], [null, 21, 21, 'line'], [7, null, null, 'gap', {hoops: 0}],
+  [46, 5, 5, 'wave', {amp: 1.2, count: 4}], [10, 5, 5, 'line'],
+  [32, 5, 13, 'ease'], [10, 13, 13, 'line'], [3, 13, 14.4, 'line'], [9, null, null, 'gap', {hoops: 2}],
+  [40, 11.5, 6, 'ease'], [30, 6, 6, 'line', {open: true, edgePads: true}],
+  [20, 6, 11, 'ease'], [8, 11, 11, 'line'], [3, 11, 12.4, 'line'], [9, null, null, 'gap', {hoops: 2}],
+  // Out over the south fields: an S-bend with no rails, swinging round to face the recreation center.
+  [28, 9.5, 7, 'ease'], [null, 7, 7, 'line', {open: true, edgePads: true}], [10, 7, 7, 'line'],
 ];
+/** The ramp at the Skyway's end: its length in samples, and how high it goes from and to. */
+const LAUNCH = {length: 46, from: 7, to: 29};
+
+/**
+ * The whole Skyway, ending in the ramp that throws karts into the pool.
+ * @param {{liftOff: number, lip: number, poolIn: number, splash: number}} at Route samples, from route.json.
+ * @return {!Array<!Array<(number|string|null)>>}
+ */
+export function skywayProfile(at) {
+  return [
+    ...fitProfile(SKYWAY, at.lip - at.liftOff - LAUNCH.length),
+    [LAUNCH.length, LAUNCH.from, LAUNCH.to, 'climb', {boosts: 16}],
+    [at.poolIn - at.lip, null, null, 'gap', {aim: at.splash - at.poolIn, hoops: 3}],
+  ];
+}
 
 /**
  * The Sky Circuit: a one-way run from high over campus to the ground. A lap

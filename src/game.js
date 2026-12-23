@@ -57,7 +57,7 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
  * doesn't carry over.
  */
 const TRACKS = [
-  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop5', length: 'route-length', bestId: 'best',
+  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop6', length: 'route-length', bestId: 'best',
     preview: 'route-preview'},
   {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky4', length: 'sky-length', bestId: 'sky-best',
     preview: 'sky-preview'},
@@ -1908,7 +1908,9 @@ $('share').addEventListener('click', shareResult);
 const wake = () => {
   // Browsers hold sound back until the first press. On the title, that
   // press only starts the title theme; the next one goes on to the menu.
-  if (state.mode === 'title' && document.body.classList.contains('ready') && !musicPlaying()) {
+  // Once only, and only if there's music to wait for: where sound never starts, the next press must still open the menu.
+  const waiting = SOUNDS[settings.sound].music && state.unlockedAt === -Infinity;
+  if (waiting && state.mode === 'title' && document.body.classList.contains('ready') && !musicPlaying()) {
     state.unlockedAt = performance.now();
   }
   startAudio();

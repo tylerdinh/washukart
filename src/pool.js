@@ -15,14 +15,18 @@ const POOLSIDE = 0.3;
 const HALF = 7;
 /** Samples from the wall karts fly in over to the pool's edge. */
 const EDGE = 4;
-/** The ramp out: how many samples it takes, and how far it ends above the water. */
-const RAMP = {length: 13, over: 1.1};
+/**
+ * The ramp out: how many samples it takes, how far it ends above the water,
+ * and how fast it throws karts upward, at least, in m/s, with the hoops along
+ * their flight.
+ */
+const RAMP = {length: 14, over: 2.4, climb: 10.5, hoops: 2};
 /** The window out: how high it is, and half its width. */
-const WINDOW = {height: 5.4, half: 7.2};
+const WINDOW = {height: 5.8, half: 7.2};
 /** The glass roof: how far in from the wall it starts, its length, half its width and its panes' size. */
-const SKYLIGHT = {start: 6, length: 66, half: 12, pane: 4};
+const SKYLIGHT = {start: 8, length: 72, half: 12, pane: 4};
 /** Panes break within this many meters of a kart, and are whole again after this many seconds. */
-const BREAK = {reach: 3.4, mend: 9};
+const BREAK = {reach: 5, mend: 9};
 /** Shards a broken pane throws, how many can fly at once, and how long each lasts. */
 const SHARDS = {per: 9, most: 220, life: 1.5};
 const LANE_ROPES = [-4.2, -1.4, 1.4, 4.2];
@@ -106,7 +110,15 @@ export class Pool {
   /** @return {number} The bottom's height s samples along, up the ramp at the end. */
   floor(s) {
     const u = Math.max(0, Math.min(1, (s - this.line.length + RAMP.length) / RAMP.length));
-    return this.bottom + (WATER + RAMP.over) * u * (1.35 - 0.35 * u);
+    return this.bottom + (WATER + RAMP.over) * u * (0.8 + 0.2 * u);
+  }
+
+  /** Sends karts off the ramp on a steered flight out of the window, to where the road is ready for them. */
+  launch(skyway) {
+    const t = this.line.track;
+    const [a, b] = [t.at.poolOut, t.at.touchdown];
+    const start = new THREE.Vector3(t.x[a], this.floor(this.line.length), t.z[a]);
+    skyway.addFlight(a, b, start, skyway.landing(t.x[b], t.z[b]), RAMP.climb, RAMP.hoops);
   }
 
   /** @return {?number} The height of the poolside or the pool's bottom at (x, z), or null outside. */
@@ -150,7 +162,10 @@ export class Pool {
     const hole = [...edge.map((s) => line.at(s, HALF)), ...edge.reverse().map((s) => line.at(s, -HALF))];
     add(new THREE.Mesh(slab(ring, hole, this.deck, 3), basic({map: deckTexture(), color: '#e9edf0'})));
     this.ripples = waterTexture();
-    const water = new THREE.Mesh(line.strip(EDGE, n - RAMP.length * 0.2, () => [HALF, this.water], () => [-HALF, this.water],
+    // Up to where the ramp comes out of it.
+    let shore = n;
+    while (this.floor(shore) > this.water) shore -= 0.1;
+    const water = new THREE.Mesh(line.strip(EDGE, shore + 0.3, () => [HALF, this.water], () => [-HALF, this.water],
         null, 9).geometry, basic({map: this.ripples, transparent: true, opacity: 0.62, depthWrite: false}));
     water.renderOrder = 12;
     add(water);

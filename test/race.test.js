@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {SKYWAY, SKY_CIRCUIT, advanceProgress, buildTrack, elevation, finished, fitProfile, profileLength,
+import {SKY_CIRCUIT, advanceProgress, buildTrack, elevation, finished, fitProfile, profileLength, skywayProfile,
   standings} from '../src/race.js';
 
 // A 400 m square loop, sampled every 2 m, running clockwise from (0, 0).
@@ -68,7 +68,8 @@ test('neither sky road puts a wall in front of a kart, and each has room for all
   assert.ok(profileLength(sky) < SKY_CIRCUIT.finish && SKY_CIRCUIT.finish < run.count - 40, 'it lands, finishes, then pulls up');
   const {points, step, clearance, at} = JSON.parse(readFileSync(new URL('../src/route.json', import.meta.url), 'utf8'));
   assert.equal(clearance.length, buildTrack(points, step).count, 'route.json is in step with the route');
-  const skyway = fitProfile(SKYWAY, at.poolIn - at.liftOff);
+  const skyway = skywayProfile(at);
+  assert.equal(profileLength(skyway), at.poolIn - at.liftOff);
   assert.ok(skyway.every(([length]) => length > 0));
   const cut = SKY_CIRCUIT.cut;
   const across = Math.hypot(run.x[cut.to] - run.x[cut.from], run.z[cut.to] - run.z[cut.from]);

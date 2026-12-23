@@ -10,7 +10,7 @@
  */
 
 import * as THREE from 'three';
-import {SKYWAY, fitProfile, halfWidths, nearTrack} from './race.js';
+import {halfWidths, nearTrack, skywayProfile} from './race.js';
 import {Skyway} from './skyway.js';
 import {asphaltTexture} from './textures.js';
 import {Surface} from './world.js';
@@ -32,8 +32,10 @@ const RAMP = {length: 5, height: 1.2, halfWidth: 1.7, bevel: 0.8};
 const PAD_BEFORE_RAMP = 7;
 /** Item box rows per lap, besides the ones in the garage and the pool. */
 const ITEM_ROWS = 5;
+/** Samples past the landing out of the pool kept clear of springs and rails. */
+const CLEAR_LANDING = 22;
 /** How far along the garage and the pool their rows of item boxes and of boost pads are. */
-const INDOOR_ROWS = {garage: {items: 0.45, pads: [0.7]}, pool: {items: 0.62, pads: [0.42]}};
+const INDOOR_ROWS = {garage: {items: 0.55, pads: [0.36]}, pool: {items: 0.5, pads: [0.34, 0.84]}};
 /**
  * A grind rail: its length, the height a kart rides it at, how far either
  * side of it a kart still rides it, the run up at its start, gentle enough
@@ -194,9 +196,9 @@ export class Course {
   /** Lifts the race into the sky, from Forsyth to the wall of the recreation center. */
   addSkyway() {
     const t = this.track;
-    const {liftOff, poolIn} = t.at;
     /** @type {!Skyway} */
-    this.skyway = new Skyway(t, this.world, this.half, liftOff, fitProfile(SKYWAY, poolIn - liftOff));
+    this.skyway = new Skyway(t, this.world, this.half, t.at.liftOff, skywayProfile(t.at));
+    this.world.pool?.launch(this.skyway);
     this.layer.addRamp((x, z) => this.skyway.heightAt(x, z));
     this.group.add(this.skyway.group);
   }
@@ -657,7 +659,9 @@ export class Course {
   /** Rows of boost pads across the garage's and the pool's floors. */
   addIndoorPads() {
     const t = this.track;
-    const {garageIn, garageOut, poolIn, poolOut} = t.at;
+    const {garageIn, garageOut, poolIn, poolOut, touchdown} = t.at;
+    // Nothing to bounce or trip a kart where it lands out of the window.
+    this.taken.push(touchdown, touchdown + CLEAR_LANDING);
     const material = new THREE.MeshBasicMaterial({map: this.padTexture, side: THREE.DoubleSide});
     for (const [from, to, {pads}] of [[garageIn, garageOut, INDOOR_ROWS.garage], [poolIn, poolOut, INDOOR_ROWS.pool]]) {
       for (const share of pads) {
