@@ -75,7 +75,7 @@ function startRenderer() {
   try {
     return new THREE.WebGLRenderer({canvas, antialias: false, powerPreference: 'high-performance'});
   } catch (e) {
-    showProblem("This browser can't draw 3D. Try an up-to-date Chrome, Safari, Firefox or Edge, with hardware acceleration on.");
+    showProblem("This browser can't draw 3D. Update it or turn on hardware acceleration.");
     throw e;
   }
 }
@@ -230,20 +230,19 @@ const state = {
  */
 const HINTS = {
   drive: {learned: 2, keys: '<kbd class="arrow">↑</kbd> to drive, <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to steer',
-    touch: 'Slide left thumb to steer. Gas is automatic'},
-  rocket: {learned: 1, keys: 'Rocket start: hit <kbd class="arrow">↑</kbd> as the last red light comes on',
+    touch: 'Slide left thumb to steer'},
+  rocket: {learned: 1, keys: '<kbd class="arrow">↑</kbd> on the last red light for a rocket start',
     touch: 'Tap <b>Drift</b> on the last red light for a rocket start'},
-  drift: {learned: 3, keys: 'Into a corner, hold <kbd>Enter</kbd> and steer to drift. Let go to boost',
-    touch: 'Corner: hold <b>Drift</b> and steer. Let go to boost'},
-  item: {learned: 2, keys: 'Press <kbd>E</kbd> to use your item', touch: 'Tap <b>Item</b> to use it'},
+  drift: {learned: 3, keys: 'Hold <kbd>Enter</kbd> and steer to drift. Let go to boost',
+    touch: 'Hold <b>Drift</b> and steer. Let go to boost'},
+  item: {learned: 2, keys: '<kbd>E</kbd> to use it', touch: 'Tap <b>Item</b>'},
   air: {learned: 3, keys: '<kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to spin, <kbd>Enter</kbd> to grab. Let go to land',
     touch: 'Slide: spin. <b>Drift</b>: grab. Let go to land'},
-  bail: {learned: Infinity, keys: 'Bailed! Let go of every key before you land', touch: 'Bailed! Let go before you land'},
+  bail: {learned: Infinity, keys: 'Let go before you land', touch: 'Let go before you land'},
   charged: {learned: 2, keys: 'Hype is full! Press <kbd>F</kbd>', touch: 'Hype is full! Tap <b>Hype</b>'},
-  hype: {learned: 2, keys: 'Hype mode! In the air tap <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> ' +
-    '<kbd>Enter</kbd> for a Bearsplosion',
-    touch: 'Hype mode! Tap <b>Drift</b> in the air for signature tricks'},
-  lost: {learned: Infinity, keys: 'Off course! Press <kbd>R</kbd> to go back', touch: 'Off course! Taking you back'},
+  hype: {learned: 2, keys: 'In the air, tap <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd>',
+    touch: 'In the air, tap <b>Drift</b>'},
+  lost: {learned: Infinity, keys: 'Off course! Press <kbd>R</kbd>', touch: 'Off course!'},
 };
 /** Milliseconds within which a press still counts as the one that let sound start. */
 const UNLOCK_PRESS = 400;
@@ -639,6 +638,8 @@ function togglePause() {
     state.resume = state.mode;
     state.mode = 'paused';
     $('pause').hidden = false;
+    lendPreview($('pause'));
+    select($('resume'));
     duckMusic(true);
   }
   clearPresses();
@@ -653,6 +654,7 @@ function toMenu() {
   // The title stays up behind the menu, its logo gliding into the corner.
   dockLogo(true);
   $('menu').hidden = false;
+  lendPreview($('menu'));
   document.body.classList.remove('racing', 'sheet');
   showBest();
   clearPresses();
@@ -720,14 +722,14 @@ function watchPlayer(controls, from, racing) {
   }
   const t = state.route;
   const i = progress.index;
-  const why = state.rescue.update(STEP, {
+  const stranded = state.rescue.update(STEP, {
     x, z,
     speed: Math.hypot(x - from.x, z - from.z) / STEP,
     trying: controls.throttle !== 0 && kart.spinTime <= 0 && kart.stallTime <= 0,
     offCourse: racing ? offCourse : 0,
     along: racing ? Math.cos(heading) * t.tx[i] + Math.sin(heading) * t.tz[i] : 1,
   });
-  if (why) rescuePlayer(why);
+  if (stranded) rescuePlayer();
 }
 
 /** How fast a racer put back on course is already going, in m/s. */
@@ -749,14 +751,8 @@ function respawn(r) {
   r.kart.settle(STEP, state.world);
 }
 
-/** What the player is told on being put back on course. */
-const RESCUED = {stuck: 'Back on course', lost: 'Too far off course', turned: 'Turned you around'};
-
-/**
- * Puts the player back on course, or in free drive, back where they were a little earlier.
- * @param {string=} why A key of RESCUED.
- */
-function rescuePlayer(why = 'stuck') {
+/** Puts the player back on course, or in free drive, back where they were a little earlier. */
+function rescuePlayer() {
   state.rescue.reset();
   const k = state.player.kart;
   if (state.mode === 'free') {
@@ -771,7 +767,7 @@ function rescuePlayer(why = 'stuck') {
   state.cameraYaw = k.heading;
   placeCamera(1);
   post.resetHistory();
-  ticker(RESCUED[why]);
+  ticker('Back on course');
 }
 
 /**
@@ -830,7 +826,6 @@ function step(controls) {
       respawn(r);
       if (r.isPlayer) {
         play('bail');
-        ticker('Fell off the Skyway', true);
       }
     }
     state.items.update(STEP, order, itemEvent);
@@ -843,7 +838,6 @@ function step(controls) {
       if (kart === state.player.kart) {
         play('smash');
         state.shake = Math.max(state.shake, 0.3);
-        ticker(scooter ? 'Scooter sent flying' : 'E-bike sent flying');
       }
       return;
     }
@@ -1076,7 +1070,7 @@ function navigateMenu() {
   // Shift, the item key, is the back button on every menu, as Esc is.
   const back = consume('item');
   const turn = (consume('right') ? 1 : 0) - (consume('left') ? 1 : 0);
-  if (turn && open.id === 'menu' && !document.querySelector('.pane[data-pane=tricks]').hidden) turnTricks(turn);
+  if (turn && open.contains($('preview')) && !document.querySelector('.pane[data-pane=tricks]').hidden) turnTricks(turn);
   if (document.body.classList.contains('sheet')) {
     if (back) document.body.classList.remove('sheet');
     return;
@@ -1107,9 +1101,18 @@ const SMALL_SCREEN = window.matchMedia('(max-width: 760px), (max-height: 480px)'
 /** Highlights one menu entry, clears its siblings, and shows its preview. */
 function select(button) {
   for (const b of button.parentElement.children) b.classList.toggle('selected', b === button);
-  const pane = button.dataset.pane;
-  if (!pane) return;
+  if ($('preview').parentElement.contains(button)) showPane(button.dataset.pane);
+}
+
+/** Shows one page in the preview, or none. */
+function showPane(pane) {
   for (const p of document.querySelectorAll('.preview .pane')) p.hidden = p.dataset.pane !== pane;
+}
+
+/** Puts the preview, which the main and pause menus share, beside one of them. */
+function lendPreview(menu) {
+  menu.append($('preview'));
+  showPane(menu.querySelector('.menu-list .selected')?.dataset.pane);
 }
 
 /** Shows one page of the tricks, by its tab. */
@@ -1163,14 +1166,8 @@ function itemEvent(event, r) {
   } else {
     play('hit');
     state.shake = Math.max(state.shake, 0.5);
-    ticker('Spun out', true);
   }
 }
-
-/** What the player is told on using each item. */
-const ITEM_USED = {boba: 'Whispers Boba', bucks: 'Bear Bucks spent', leg: 'Turkey leg thrown',
-  bunny: 'Bronze Bunny hopping after them', lemonade: 'Lemonade spilled', couch: 'WILD Couch in tow',
-  roar: "Forest's Roar!", torch: 'Olympic Torch lit'};
 
 /** Uses a racer's item. */
 function useItem(r) {
@@ -1193,7 +1190,6 @@ function useItem(r) {
   }
   if (!r.isPlayer) return;
   learn('item');
-  ticker(ITEM_USED[item]);
 }
 
 /** Shows the results card, and keeps it current as CPU racers finish. */
@@ -1214,8 +1210,7 @@ function renderResults() {
   const best = Number(recall(state.track.best));
   $('results-best').textContent = state.record ? 'New best time!' : best ? `Your best: ${formatTime(best)}` : '';
   const trick = state.bestTrick;
-  $('results-trick').textContent = trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` :
-    'Land a trick off a jump for a boost';
+  $('results-trick').textContent = trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` : '';
 }
 
 /**
@@ -1771,17 +1766,14 @@ function frame(now) {
 window.addEventListener('resize', resize);
 resize();
 initInput();
-// The pause screen shows the controls and the grabs too.
-$('pause-keys').prepend(document.querySelector('.pane[data-pane=controls] .column').cloneNode(true));
-$('pause-keys').lastElementChild.append(document.querySelector('.trick-page[data-page=grabs]').cloneNode(true));
 for (const tab of document.querySelectorAll('#trick-tabs [data-tab]')) tab.addEventListener('click', () => showTricks(tab));
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
   button.addEventListener('click', () => select(button));
 }
 // On a phone, where there's no room beside the menu, these open over it.
-for (const id of ['show-controls', 'show-tricks', 'show-about']) {
-  $(id).addEventListener('click', () => {
+for (const button of document.querySelectorAll('.menu-list :is([data-pane=controls], [data-pane=tricks], [data-pane=about])')) {
+  button.addEventListener('click', () => {
     if (!SMALL_SCREEN.matches) return;
     document.body.classList.add('sheet');
     $('preview').scrollTop = 0;
@@ -1848,7 +1840,7 @@ canvas.addEventListener('webglcontextlost', (e) => {
   if (state.mode !== 'paused') togglePause();
 });
 load().catch((e) => {
-  showProblem('The campus failed to load. Check your connection and refresh to try again.');
+  showProblem('The campus failed to load. Refresh to try again.');
   throw e;
 });
 requestAnimationFrame(frame);

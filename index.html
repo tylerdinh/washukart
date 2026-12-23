@@ -74,22 +74,21 @@
       <button id="play-free" data-pane="free">Free Drive</button>
       <button id="show-controls" data-pane="controls">How to Play</button>
       <button id="show-tricks" data-pane="tricks">Tricks</button>
-      <button id="show-options" data-pane="options">Options</button>
+      <button id="show-options">Options</button>
       <button id="show-about" data-pane="about">About</button>
     </nav>
     <div class="preview" id="preview">
       <button class="sheet-back" id="sheet-back">Back</button>
       <div class="pane" data-pane="race">
         <div class="frame"><svg id="route-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
-        <dl class="facts"><dt>Course</dt><dd>Campus Loop</dd><dt>Length</dt><dd id="route-length"></dd><dt>Start</dt><dd>Brookings Hall</dd><dt>Best</dt><dd class="led" id="best">--:--.--</dd></dl>
+        <dl class="facts"><dt>Length</dt><dd id="route-length"></dd><dt>Best</dt><dd class="led" id="best">--:--.--</dd></dl>
       </div>
       <div class="pane" data-pane="sky" hidden>
         <div class="frame"><svg id="sky-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
-        <dl class="facts"><dt>Course</dt><dd>Sky Circuit</dd><dt>Length</dt><dd id="sky-length"></dd><dt>Where</dt><dd>High over campus</dd><dt>Best</dt><dd class="led" id="sky-best">--:--.--</dd></dl>
+        <dl class="facts"><dt>Length</dt><dd id="sky-length"></dd><dt>Best</dt><dd class="led" id="sky-best">--:--.--</dd></dl>
       </div>
       <div class="pane" data-pane="free" hidden>
         <div class="frame"><canvas id="campus-preview" width="520" height="300" aria-hidden="true"></canvas></div>
-        <dl class="facts"><dt>Area</dt><dd>Danforth Campus and the South 40</dd><dt>Traffic</dt><dd>E-bikes and scooters on the paths</dd></dl>
       </div>
       <div class="pane" data-pane="controls" hidden>
         <div class="column">
@@ -114,13 +113,7 @@
             <dt>Hype</dt><dd>Tap <kbd>Hype</kbd> when lit</dd>
           </dl>
         </div>
-        <div class="column">
-          <h3 class="keys-head">The race</h3>
-          <p class="goal">Finish three laps ahead of the other bears.</p>
-          <p class="goal"><b>Drift</b> through corners. The longer you hold it, the bigger the boost when you let go.</p>
-          <p class="goal"><b>Tricks</b> off jumps give a boost too, if you let go before you land. The Tricks page lists them all.</p>
-          <p class="goal"><b>Hype</b> builds with every drift and trick. Set it off when the meter is full for a huge boost.</p>
-        </div>
+        <p class="goal">Drifts and tricks fill the <b>hype</b> meter.</p>
       </div>
       <div class="pane" data-pane="tricks" hidden>
         <div class="trick-tabs" id="trick-tabs">
@@ -131,7 +124,7 @@
           <kbd class="arrow keys-only">→</kbd>
         </div>
         <div class="trick-page" data-page="grabs">
-          <p class="goal">Off a jump, <span class="keys-only">hold an arrow and <kbd class="act">Enter</kbd></span><span class="touch-only">slide your thumb and hold <kbd class="act">Enter</kbd></span> for a grab. <b>Let go before you land.</b></p>
+          <p class="goal"><b>Let go before you land.</b></p>
           <dl class="trick-list">
             <dt>Handstand</dt><dd><kbd class="act">Enter</kbd></dd>
             <dt>Superman</dt><dd><kbd class="arrow">←</kbd><span class="plus">+</span><kbd class="act">Enter</kbd></dd>
@@ -147,9 +140,11 @@
             <dt>Transfer</dt><dd><kbd class="act">Enter</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Tweak</dt><dd>hold a grab long</dd>
           </dl>
+          <p class="note keys-only">Plus means at the same time.</p>
+          <p class="note touch-only">Arrows are thumb slides. Plus means at the same time.</p>
         </div>
         <div class="trick-page" data-page="spins" hidden>
-          <p class="goal">Off a jump, <span class="keys-only">hold an arrow</span><span class="touch-only">slide your thumb and hold it</span> to spin or flip. <b>Let go before you land.</b></p>
+          <p class="goal"><b>Let go before you land.</b></p>
           <dl class="trick-list">
             <dt>Spin</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
             <dt>Frontflip</dt><dd><kbd class="arrow">↓</kbd></dd>
@@ -161,9 +156,11 @@
             <dt>Rodeo</dt><dd><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd> <kbd class="arrow">↓</kbd><span class="plus">+</span><kbd class="arrow">←</kbd><span class="or">/</span><kbd class="arrow">→</kbd></dd>
             <dt>Full</dt><dd>trick right up to landing</dd>
           </dl>
+          <p class="note keys-only">Plus means at the same time.</p>
+          <p class="note touch-only">Arrows are thumb slides. Plus means at the same time.</p>
         </div>
         <div class="trick-page" data-page="hype" hidden>
-          <p class="goal"><span class="keys-only">In hype mode, tap the arrows in the air, then press <kbd class="act">Enter</kbd>.</span><span class="touch-only">In hype mode, any <kbd class="act">Enter</kbd> press in the air throws one of these for you.</span> <b>Let go before you land.</b></p>
+          <p class="goal"><span class="touch-only">Any <kbd class="act">Enter</kbd> press throws one. </span><b>Let go before you land.</b></p>
           <dl class="trick-list">
             <dt>Ursa Major</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↑</kbd> <kbd class="act">Enter</kbd></dd>
             <dt>Bearsplosion</dt><dd><kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd class="act">Enter</kbd></dd>
@@ -183,17 +180,10 @@
             <dt>Salmon Run</dt><dd><kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd class="arrow">↓</kbd> <kbd class="act">Enter</kbd></dd>
           </dl>
         </div>
-        <p class="note keys-only">Keys with a plus are pressed together; keys side by side, one after another.</p>
-        <p class="note touch-only">Arrows are thumb slides. With a plus, do both at once; side by side, one after another.</p>
-      </div>
-      <div class="pane about" data-pane="options" hidden>
-        <p>Difficulty: how fast the other bears drive.</p>
-        <p>Driving assist: a nudge back toward the road near its edges, and help landing tricks.</p>
-        <p>Sound: music and effects, effects only, or off. On a keyboard, <kbd>M</kbd> switches it any time.</p>
       </div>
       <div class="pane about" data-pane="about" hidden>
-        <p>WashU Kart is a kart racer on Washington University in St.&nbsp;Louis's Danforth Campus, inspired by Mario Kart and SSX Tricky.</p>
-        <p>Created by Tyler Dinh (<a href="https://tylerdinh.github.io/" target="_blank" rel="noopener">https://tylerdinh.github.io/</a>).</p>
+        <p>Inspired by Mario Kart and SSX Tricky.</p>
+        <p>Created by <a href="https://tylerdinh.github.io/" target="_blank" rel="noopener">Tyler Dinh</a>.</p>
         <dl class="facts credits">
           <dt>Music</dt><dd><a href="https://flowerheadmusic.itch.io/somewhat-good-karts" target="_blank" rel="noopener">Somewhat Good: Karts</a> by FlowerheadVGM</dd>
           <dt>Sound</dt><dd><a href="https://soundeffect-lab.info/" target="_blank" rel="noopener">Sound Effect Lab</a></dd>
@@ -202,10 +192,10 @@
           <dt>Type</dt><dd>Saira, Cormorant Garamond, Silkscreen, DSEG7, Numerosity</dd>
           <dt>3D</dt><dd>three.js</dd>
         </dl>
-        <p>This project is not affiliated with or endorsed by Washington University in St.&nbsp;Louis.</p>
+        <p>Not affiliated with or endorsed by Washington University in St.&nbsp;Louis.</p>
       </div>
     </div>
-    <p class="help">Up and Down to choose, Enter to select, Esc to go back</p>
+    <p class="help">Enter: select &nbsp; Esc: back</p>
   </section>
 
   <div class="hud" id="hud" hidden>
@@ -248,12 +238,11 @@
     <nav class="menu-list" aria-label="Pause">
       <button id="resume">Resume</button>
       <button id="restart">Restart</button>
+      <button data-pane="controls">How to Play</button>
+      <button data-pane="tricks">Tricks</button>
       <button id="pause-options">Options</button>
       <button id="quit">Main Menu</button>
     </nav>
-    <div class="pause-keys" id="pause-keys" aria-label="Controls">
-      <div class="column"><h3 class="keys-head">Tricks <small>in the air</small></h3></div>
-    </div>
   </section>
 
   <section class="menu-screen overlay" id="options" hidden>
