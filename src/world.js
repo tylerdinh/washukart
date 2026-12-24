@@ -92,6 +92,25 @@ const BARRIER_TOP = 5;
 /** How far above the ground a kart on a course in the sky clears the campus's walls and trees. */
 const SKY_CLEAR = 6;
 
+/** How far a landmark may be moved to clear the race, and the room it needs around it, in meters. */
+const ASIDE = {most: 12, step: 0.5, room: 2.2};
+
+/**
+ * @param {!Array<number>} at [x, z].
+ * @param {function(number, number): boolean} keepClear
+ * @return {?Array<number>} The nearest place out of the way, or null if there's none near.
+ */
+function stepAside([x, z], keepClear) {
+  const around = Array.from({length: 24}, (_, k) => [Math.cos(k * Math.PI / 12), Math.sin(k * Math.PI / 12)]);
+  for (let r = ASIDE.step; r <= ASIDE.most; r += ASIDE.step) {
+    for (const [dx, dz] of around) {
+      const [px, pz] = [x + dx * r, z + dz * r];
+      if (!around.some(([ex, ez]) => keepClear(px + ex * ASIDE.room, pz + ez * ASIDE.room))) return [px, pz];
+    }
+  }
+  return null;
+}
+
 /**
  * Builds the campus.
  * @param {!Object} campus Parsed src/campus.json.
@@ -111,7 +130,12 @@ export function buildWorld(campus, terrain, maxTexture, keepClear = () => false,
     trees: clear(campus.trees),
     lamps: clear(campus.lamps),
     benches: clear(campus.benches),
-    features: campus.features.filter((f) => !f.at || !keepClear(...f.at)),
+    features: campus.features.flatMap((f) => {
+      if (!f.at || !keepClear(...f.at)) return [f];
+      // Landmarks step aside for the race; a lamp or a bench just goes.
+      const at = f.n && stepAside(f.at, keepClear);
+      return at ? [{...f, at}] : [];
+    }),
   };
   const [minX, minZ, maxX, maxZ] = campus.bounds;
   const grids = groundGrids(campus.bounds, (x, z) => terrain.heightAt(x, z));
