@@ -606,8 +606,10 @@ function startFree() {
   enter('free');
   for (const r of state.racers) r.kart.mesh.visible = r.isPlayer;
   state.course.show(false);
+  // Nothing towed, worn or won in a race comes along.
+  state.items.clear();
   state.items.group.visible = false;
-  state.player.item = null;
+  Object.assign(state.player, {item: null, finishTime: null});
   state.raceTime = 0;
   state.trail = [];
   state.rescue.reset();
@@ -823,7 +825,7 @@ function step(controls) {
 
   for (const r of active) {
     let input = controls;
-    if (r.driver || (r.isPlayer && r.finishTime != null)) {
+    if (r.driver || (racing && r.finishTime != null)) {
       // The player's kart drives itself after the finish.
       const driver = r.driver || (state.autopilot ||= new Driver(r, state.route, 0.9, 0));
       const thought = driver.think(STEP, state.player, state.racers, r.offCourse);

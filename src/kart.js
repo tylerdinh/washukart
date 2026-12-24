@@ -308,7 +308,7 @@ export class Kart {
       boostTime: 0, spinTime: 0, stallTime: 0, steer: 0, grounded: false, launched: false, lastGround: NaN,
       driftAngle: 0, hype: 0, hypeTime: 0, chain: 0, chainTimer: 0, gestureTime: 0, cheering: false, grindTime: 0,
       onRail: false, railFloor: null, wall: null, nextGesture: null, shownSpin: noTurns(),
-      tilt: {pitch: 0, roll: 0}, bailTime: 0});
+      tilt: {pitch: 0, roll: 0}, bailTime: 0, power: 1});
     this.air.reset();
   }
 
