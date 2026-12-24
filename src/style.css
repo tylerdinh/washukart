@@ -225,16 +225,15 @@ body[data-mode='drop'] .title-screen {
   background: none;
 }
 
-/* Up at the bus, the prompt comes back as a hint, to thank the driver. */
+/* Up at the bus there's only the key that thanks the driver. */
 .title-screen.docked .press {
   grid-row: 2;
-  margin-bottom: 1.5vh;
-  padding: 8px 24px;
-  font-size: clamp(0.95rem, 4vw, 1.3rem);
-  text-align: center;
-  background: var(--grain), rgba(4, 8, 18, 0.75);
-  border-top: 3px solid var(--gold);
-  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  margin-bottom: 5vh;
+}
+
+.title-screen.docked .press kbd {
+  padding: 8px 16px 7px;
+  font-size: 22px;
 }
 
 .title-screen.docked.riding .press {
@@ -1574,6 +1573,11 @@ body:not(.racing) .race-only {
   paint-order: stroke fill;
   text-shadow: 2px 2px 0 #000;
   opacity: 0;
+}
+
+/* Hidden rather than taken away, which would play it again. */
+body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
+  visibility: hidden;
 }
 
 .ticker.bad {

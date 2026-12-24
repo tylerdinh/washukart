@@ -722,7 +722,7 @@ function leaveTitle() {
   state.mode = 'drop';
   dockLogo(true);
   state.drop.begin(camera);
-  $('press').textContent = onTouch() ? 'Tap to thank the driver' : 'Press Enter to thank the driver';
+  $('press').innerHTML = `<kbd>${onTouch() ? 'Tap' : 'Enter'}</kbd>`;
   $('title').classList.add('riding');
   clearPresses();
 }
@@ -731,7 +731,8 @@ function leaveTitle() {
 function pressInDrop() {
   if (state.drop.thankable) {
     state.drop.thank();
-    $('press').textContent = 'You thanked the driver';
+    $('title').classList.remove('riding');
+    ticker('Thanked the driver');
     play('horn');
   } else if (!state.drop.riding) {
     skipDrop();
