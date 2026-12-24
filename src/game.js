@@ -13,7 +13,7 @@ import {Drop} from './drop.js';
 import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
-import {duckMusic, musicPlaying, playMusic, preloadMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
+import {duckMusic, playMusic, preloadMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, leapOf, nearTrack, ordinal,
@@ -216,8 +216,6 @@ const state = {
   /** How much smaller than usual the picture is drawn, and what that did for the frame rate. */
   scale: 1,
   pace: {frames: 0, seconds: 0, before: 0, settled: false},
-  /** When the press that let sound start came, from performance.now(). */
-  unlockedAt: -Infinity,
   /** The hint on screen, as HTML. */
   hintShown: '',
   /** How far day has turned to sunset, 0 to 1, the haze's color for it, and whether the camera is underwater. */
@@ -262,8 +260,6 @@ const HINTS = {
     touch: 'In the air, tap <b>Drift</b>'},
   lost: {learned: Infinity, keys: 'Off course! Press <kbd>R</kbd>', touch: 'Off course!'},
 };
-/** Milliseconds within which a press still counts as the one that let sound start. */
-const UNLOCK_PRESS = 400;
 /** Seconds the hype-mode hint stays up, and the one after a bail. */
 const HYPE_HINT = 4;
 const BAIL_HINT = 2.5;
@@ -706,11 +702,6 @@ function toMenu() {
   document.body.classList.remove('racing', 'sheet');
   showBest();
   clearPresses();
-}
-
-/** @return {boolean} Whether a press just now was the one that let sound start. */
-function justUnlocked() {
-  return performance.now() - state.unlockedAt < UNLOCK_PRESS;
 }
 
 /** Leaves the title screen: by way of the Beartle Bus the first time, straight to the menu after that. */
@@ -1919,7 +1910,7 @@ function frame(now) {
   if (['title', 'drop', 'menu'].includes(state.mode)) {
     idleCamera(now / 1000);
     if (state.mode === 'menu') navigateMenu();
-    else if (consume('confirm') && !justUnlocked()) (state.mode === 'drop' ? pressInDrop : leaveTitle)();
+    else if (consume('confirm')) (state.mode === 'drop' ? pressInDrop : leaveTitle)();
     state.drop.update(dt, now / 1000, camera, dropEvent);
     particles.update(dt);
   } else {
@@ -1986,15 +1977,9 @@ $('share').addEventListener('click', shareResult);
 // Browsers only allow sound after a tap or key press, and Safari ignores
 // some kinds, so every gesture tries to unlock it until it is running.
 const wake = () => {
-  // Browsers hold sound back until the first press. On the title, that
-  // press only starts the title theme; the next one goes on to the menu.
-  // Once only, and only if there's music to wait for: where sound never starts, the next press must still open the menu.
-  const waiting = SOUNDS[settings.sound].music && state.unlockedAt === -Infinity;
-  if (waiting && state.mode === 'title' && document.body.classList.contains('ready') && !musicPlaying()) {
-    state.unlockedAt = performance.now();
-  }
   startAudio();
-  if (state.mode === 'title') playMusic('title');
+  // The title theme plays on through the bear's drop.
+  if (['title', 'drop'].includes(state.mode)) playMusic('title');
   else if (state.mode === 'menu') playMusic('menu');
   resumeMusic();
 };
@@ -2011,7 +1996,7 @@ $('restart').addEventListener('click', () => (state.resume === 'free' ? startFre
 $('quit').addEventListener('click', toMenu);
 $('pause-button').addEventListener('click', togglePause);
 $('title').addEventListener('click', () => {
-  if (!state.world || justUnlocked()) return;
+  if (!state.world) return;
   if (state.mode === 'title') leaveTitle();
   else if (state.mode === 'drop') pressInDrop();
 });

@@ -147,11 +147,6 @@ export function playMusic(name) {
   current = {audio, gain};
 }
 
-/** @return {boolean} Whether music is audibly playing: started, and not held back by the browser. */
-export function musicPlaying() {
-  return Boolean(current && !current.audio.paused && chain?.bus.ctx.state === 'running');
-}
-
 /**
  * Starts the track that should be playing if the browser held it back
  * because nothing on the page had been clicked or pressed yet.

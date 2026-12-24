@@ -196,12 +196,12 @@
     <p class="help">Enter: select &nbsp; Esc: back</p>
   </section>
 
-  <div class="ticker" id="ticker" aria-live="polite"></div>
   <div class="hud" id="hud" hidden>
+    <!-- First, so it glows behind the readings. -->
+    <div class="hype-glow" aria-hidden="true"></div>
     <div class="pos race-only" id="position"><b id="place-num">1</b><sup id="place-suffix">st</sup><span id="place-of">/5</span></div>
     <div class="lap race-only"><span>Lap</span><b id="lap-value">1/3</b></div>
     <div class="progress race-only" id="progress" aria-hidden="true"></div>
-    <div class="hype-glow" aria-hidden="true"></div>
     <div class="hype" id="hype" aria-hidden="true"><span class="cells"></span><b class="ready"><kbd class="keys-only">F</kbd></b></div>
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="tricks" id="tricks" aria-hidden="true"><div class="names" id="trick-names"></div><div class="points" id="trick-points"></div></div>
@@ -218,6 +218,7 @@
     <div class="banner wrong-way" id="wrong-way" hidden>Wrong way</div>
     <button class="pause-button" id="pause-button">Pause</button>
   </div>
+  <div class="ticker" id="ticker" aria-live="polite"></div>
 
   <section class="menu-screen overlay" id="results" hidden>
     <h2 class="heading"><span>Results</span></h2>

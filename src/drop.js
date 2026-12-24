@@ -353,10 +353,15 @@ export class Drop {
 
   /** Works out the drop's own camera, t seconds in, standing further off on an upright screen. */
   frame(t, aspect) {
-    const at = t < AT.land ? this.bear.position : this.home;
+    const at = (t < AT.land ? this.bear.position : this.home).clone();
     const s = shotAt(t);
     const a = this.kart.heading + s.around;
-    const off = s.off * (aspect < 1 ? 1.3 : 1);
+    // On an upright screen, far enough off to fit the bus, and aimed at it until the bear's away.
+    const narrow = aspect < 1 ? 1 : 0;
+    const aboard = narrow * (1 - smooth((t - AT.leap) / 0.8));
+    const off = s.off * (1 + 0.3 * narrow + (0.95 / aspect - 1.3) * aboard);
+    at.x += (this.bus.position.x - at.x) * 0.75 * aboard;
+    at.z += (this.bus.position.z - at.z) * 0.75 * aboard;
     const flat = Math.cos(s.above) * off;
     const {position, target} = this.shot;
     position.set(at.x - Math.cos(a) * flat, at.y + Math.sin(s.above) * off, at.z - Math.sin(a) * flat);
