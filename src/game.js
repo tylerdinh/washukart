@@ -129,16 +129,14 @@ let Racer;
 const HINTS_KEY = 'washukart.hints';
 /** Where the player's settings are remembered. */
 const SETTINGS_KEY = 'washukart.settings';
-/** Whether they've played before the game had settings, and know their way round. */
-const RETURNING = Boolean(recall(HINTS_KEY)) || TRACKS.some((t) => recall(t.best));
-/** What the player has chosen on the Options page: difficulty is a key of DIFFICULTIES. */
-const settings = {
-  difficulty: RETURNING ? 'normal' : 'easy',
-  assist: !RETURNING || prefersTouch(),
-  sound: 'all',
-  ...parseSaved(SETTINGS_KEY),
-};
-if (!DIFFICULTIES[settings.difficulty]) settings.difficulty = 'normal';
+/** Which way settings are saved: since 2, only the ones the player changed. */
+const SETTINGS_VERSION = 2;
+/** How the game is set until the player changes it: gentler on a phone's touch controls than on a keyboard. */
+const DEFAULTS = prefersTouch() ? {difficulty: 'easy', assist: true, sound: 'all'} :
+  {difficulty: 'normal', assist: false, sound: 'all'};
+/** What the game is set to: difficulty is a key of DIFFICULTIES. */
+const settings = {...DEFAULTS, ...chosenSettings()};
+if (!DIFFICULTIES[settings.difficulty]) settings.difficulty = DEFAULTS.difficulty;
 /** What can be heard at each sound setting, and what it's called. */
 const SOUNDS = {
   all: {name: 'Music and effects', music: true, effects: true},
@@ -146,6 +144,14 @@ const SOUNDS = {
   off: {name: 'Off', music: false, effects: false},
 };
 if (!SOUNDS[settings.sound]) settings.sound = 'all';
+
+/** @return {!Object} The settings the player has changed. */
+function chosenSettings() {
+  const {v, ...saved} = parseSaved(SETTINGS_KEY);
+  if (v === SETTINGS_VERSION) return saved;
+  // Saved as they stood on a first visit, changed or not, so only the sound can be told for a choice.
+  return saved.sound ? {sound: saved.sound} : {};
+}
 
 /**
  * @param {string} key
@@ -403,8 +409,7 @@ async function load() {
   state.drop = new Drop(scene, state.player.kart, world);
   setDifficulty(settings.difficulty);
   setSound(settings.sound);
-  // Kept from the first visit, since after it a newcomer looks like a returning player.
-  saveSettings();
+  showOptions();
   warmShaders();
   selectTrack(state.tracks[0]);
   placeAtSpawn();
@@ -454,7 +459,8 @@ function setSound(level) {
 
 /** Remembers the settings and shows them on the Options page. */
 function saveSettings() {
-  save(SETTINGS_KEY, JSON.stringify(settings));
+  const chosen = Object.entries(settings).filter(([key, value]) => value !== DEFAULTS[key]);
+  save(SETTINGS_KEY, JSON.stringify({...Object.fromEntries(chosen), v: SETTINGS_VERSION}));
   showOptions();
 }
 
