@@ -290,6 +290,8 @@ const SLOWMO_ASCENDANT = 0.9;
 const SLOWMO_SPEED = 0.45;
 /** Semitones up from the first, for the chime of each trick in a combo: a major pentatonic run. */
 const CHIME_STEPS = [0, 2, 4, 7, 9, 12, 14];
+/** Hoops come in strings, so each rings softer than a landing, whose sound it shares. */
+const HOOP_LOUDNESS = 0.35;
 /** Seconds within which tricks registering together share one chime. */
 const CHIME_GAP = 0.08;
 /** How far round the camera swings, in radians, to show a hype-mode trick. */
@@ -1096,7 +1098,7 @@ function playerEvents(events) {
     } else if (e === 'spring') {
       play('hop');
     } else if (e === 'hoop') {
-      play('landed');
+      play('landed', 1, HOOP_LOUDNESS);
     } else if (e === 'charged') {
       play('landed');
     } else if (e === 'hype') {

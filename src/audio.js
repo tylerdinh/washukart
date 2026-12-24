@@ -195,8 +195,9 @@ function loadSamples() {
  *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind,
  *     smash, ding, glass, splash, horn, wind, chute or shockwave.
  * @param {number=} rate Playback speed, which also shifts the pitch.
+ * @param {number=} loudness A share of a recorded effect's usual volume.
  */
-export function play(name, rate = 1) {
+export function play(name, rate = 1, loudness = 1) {
   if (!ctx) return;
   const t = ctx.currentTime;
   const sample = samples.get(name);
@@ -205,7 +206,7 @@ export function play(name, rate = 1) {
     src.buffer = sample;
     src.playbackRate.value = rate;
     const g = ctx.createGain();
-    g.gain.value = SAMPLES[name];
+    g.gain.value = SAMPLES[name] * loudness;
     src.connect(g).connect(master);
     src.start(t);
     return;
@@ -280,12 +281,12 @@ export function play(name, rate = 1) {
     noise(0.7, 500, 120, 0.4);
     noise(0.5, 900, 3200, 0.12);
   } else if (name === 'wind') {
-    noise(1.9, 500, 2600, 0.4);
+    noise(1.9, 500, 2600, 1.7);
   } else if (name === 'chute') {
     noise(0.22, 2400, 300, 0.6);
     tone(150, 0, 0.18, 'sine', 0.35, 70);
   } else if (name === 'horn') {
-    [0, 0.22].forEach((t0, i) => [349, 440].forEach((f) => tone(f, t0, i ? 0.45 : 0.14, 'sawtooth', 0.1)));
+    [0, 0.22].forEach((t0, i) => [349, 440].forEach((f) => tone(f, t0, i ? 0.45 : 0.14, 'sawtooth', 0.32)));
   } else if (name === 'hype') {
     tone(95, 0, 0.9, 'sawtooth', 0.2, 60);
     tone(142, 0.02, 0.8, 'sawtooth', 0.12, 80);
