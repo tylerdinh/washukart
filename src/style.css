@@ -220,6 +220,29 @@ button {
   opacity: 0;
 }
 
+/* Nothing dims the bear's drop. */
+body[data-mode='drop'] .title-screen {
+  background: none;
+}
+
+/* Up at the bus, the prompt comes back as a hint, to thank the driver. */
+.title-screen.docked .press {
+  grid-row: 2;
+  margin-bottom: 1.5vh;
+  padding: 8px 24px;
+  font-size: clamp(0.95rem, 4vw, 1.3rem);
+  text-align: center;
+  background: var(--grain), rgba(4, 8, 18, 0.75);
+  border-top: 3px solid var(--gold);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+
+.title-screen.docked.riding .press {
+  visibility: visible;
+  opacity: 1;
+  animation: none;
+}
+
 .title-screen .press {
   transition: opacity 250ms ease, visibility 250ms;
 }

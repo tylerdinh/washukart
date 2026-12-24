@@ -520,3 +520,18 @@ export function glowTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+/**
+ * Draws a paw print in the current fill.
+ * @param {!CanvasRenderingContext2D} g
+ * @param {number} x Its middle.
+ * @param {number} y
+ * @param {number} scale 1 for one about 65 pixels across.
+ */
+export function drawPaw(g, x, y, scale) {
+  for (const [dx, dy, rx, ry] of [[0, 12, 19, 16], [-24, -12, 7.2, 8.5], [-10, -26, 7.7, 9], [10, -26, 7.7, 9], [24, -12, 7.2, 8.5]]) {
+    g.beginPath();
+    g.ellipse(x + dx * scale, y + dy * scale, rx * scale, ry * scale, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+}

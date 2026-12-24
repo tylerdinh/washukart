@@ -193,7 +193,7 @@ function loadSamples() {
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
  *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind,
- *     smash, ding, glass, splash, horn or shockwave.
+ *     smash, ding, glass, splash, horn, wind, chute or shockwave.
  * @param {number=} rate Playback speed, which also shifts the pitch.
  */
 export function play(name, rate = 1) {
@@ -279,6 +279,11 @@ export function play(name, rate = 1) {
     tone(170, 0, 0.8, 'sine', 0.45, 36);
     noise(0.7, 500, 120, 0.4);
     noise(0.5, 900, 3200, 0.12);
+  } else if (name === 'wind') {
+    noise(1.9, 500, 2600, 0.4);
+  } else if (name === 'chute') {
+    noise(0.22, 2400, 300, 0.6);
+    tone(150, 0, 0.18, 'sine', 0.35, 70);
   } else if (name === 'horn') {
     [0, 0.22].forEach((t0, i) => [349, 440].forEach((f) => tone(f, t0, i ? 0.45 : 0.14, 'sawtooth', 0.1)));
   } else if (name === 'hype') {

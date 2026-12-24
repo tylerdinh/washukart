@@ -10,7 +10,8 @@
  */
 
 import * as THREE from 'three';
-import {glowTexture} from './textures.js';
+import {busMesh} from './bus.js';
+import {drawPaw, glowTexture} from './textures.js';
 
 /**
  * Each item: its name, what it does in a few words, how many times it can be used, and its odds of
@@ -329,7 +330,7 @@ export class Items {
       k.boost(SHUTTLE_TIME);
       for (const old of this.shuttles.filter((t) => t.owner === racer)) this.remove(this.shuttles, old);
       // Part of the kart's own body, so it leans, flips and hides with it.
-      const mesh = shuttleMesh();
+      const mesh = busMesh('CIRCULATOR');
       k.body.add(mesh);
       this.shuttles.push({mesh, owner: racer, age: 0, hit: new Set()});
     }
@@ -473,69 +474,6 @@ function cupMesh() {
   return g;
 }
 
-/** @type {?THREE.Group} The shuttle, built once and copied for each ride. */
-let shuttleModel = null;
-
-/** @return {!THREE.Group} The campus shuttle bus, worn over a kart facing +x, its driver's head out of the roof. */
-function shuttleMesh() {
-  if (!shuttleModel) {
-    shuttleModel = new THREE.Group();
-    const face = (width, draw) => new THREE.MeshPhongMaterial({map: busTexture(width, draw), shininess: 80, specular: '#777777'});
-    const glass = '#1b2733';
-    const side = face(512, (g) => {
-      g.fillStyle = glass;
-      for (let x = 18; x < 490; x += 80) g.fillRect(x, 16, 70, 44);
-      g.fillStyle = '#ffffff';
-      g.font = 'italic 900 40px Arial, sans-serif';
-      g.fillText('CIRCULATOR', 256, 91);
-    });
-    const front = face(256, (g) => {
-      g.fillStyle = glass;
-      g.fillRect(20, 14, 216, 50);
-      g.fillStyle = '#fff3b0';
-      g.fillRect(16, 100, 38, 18);
-      g.fillRect(202, 100, 38, 18);
-    });
-    const back = face(256, (g) => {
-      g.fillStyle = glass;
-      g.fillRect(36, 12, 184, 42);
-      g.fillStyle = '#ffffff';
-      g.font = 'italic 900 32px Arial, sans-serif';
-      g.fillText('CIRCULATOR', 128, 88);
-      g.fillStyle = '#ff3b30';
-      g.fillRect(10, 106, 34, 16);
-      g.fillRect(212, 106, 34, 16);
-    });
-    const roof = shiny('#f4f4f1', 60);
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(4.7, 1.2, 1.96), [front, back, roof, roof, side, side]);
-    shell.position.set(0.1, 0.92, 0);
-    shuttleModel.add(shell);
-  }
-  return shuttleModel.clone();
-}
-
-/**
- * @param {number} width
- * @param {function(!CanvasRenderingContext2D)} draw Adds windows, lights and lettering, centered on the point given.
- * @return {!THREE.CanvasTexture} One face of the shuttle: white over a WashU red band.
- */
-function busTexture(width, draw) {
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#f4f4f1';
-  g.fillRect(0, 0, width, 128);
-  g.fillStyle = '#a51417';
-  g.fillRect(0, 70, width, 40);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  draw(g);
-  const texture = new THREE.CanvasTexture(c);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** @return {!THREE.MeshPhongMaterial} A glassy item box with a white paw print on every face. */
 function boxMaterial() {
   const c = document.createElement('canvas');
@@ -550,14 +488,7 @@ function boxMaterial() {
   g.lineWidth = 8;
   g.strokeRect(4, 4, 120, 120);
   g.fillStyle = '#ffffff';
-  g.beginPath();
-  g.ellipse(64, 76, 19, 16, 0, 0, Math.PI * 2);
-  g.fill();
-  for (const [x, y, r] of [[40, 52, 8.5], [54, 38, 9], [74, 38, 9], [88, 52, 8.5]]) {
-    g.beginPath();
-    g.ellipse(x, y, r * 0.85, r, 0, 0, Math.PI * 2);
-    g.fill();
-  }
+  drawPaw(g, 64, 64, 1);
   const face = new THREE.CanvasTexture(c);
   face.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhongMaterial({map: face, transparent: true, opacity: 0.85, shininess: 120,

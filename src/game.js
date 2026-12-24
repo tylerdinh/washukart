@@ -9,6 +9,7 @@ import {track} from './analytics.js';
 import {Rescue, edgeNudge, landsWithin} from './assist.js';
 import {play, setEffects, setEngine, setMuffled, setScreech, sleepAudio, startAudio} from './audio.js';
 import {Course} from './course.js';
+import {Drop} from './drop.js';
 import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
@@ -99,7 +100,9 @@ renderer.setPixelRatio(1);
 const post = new Post(renderer);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HAZE, FOG.near, FOG.far);
-const camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.3, 1500);
+/** The menus' field of view, in degrees. */
+const FOV = 66;
+const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.3, 1500);
 const sky = buildSky(SUN_DIRECTION);
 scene.add(sky);
 const particles = new Particles(scene);
@@ -173,6 +176,8 @@ const state = {
   rescue: new Rescue(),
   /** Drives the player's kart after it finishes. */
   autopilot: null,
+  /** @type {?Drop} The opening scene, over the title screen. */
+  drop: null,
   time: 0,
   raceTime: 0,
   countdown: 0,
@@ -399,6 +404,7 @@ async function load() {
   state.racers.slice(1).forEach((r, i) => {
     r.driver = new Driver(r, state.route, 1, CPU_LANES[i]);
   });
+  state.drop = new Drop(scene, state.player.kart, world);
   setDifficulty(settings.difficulty);
   setSound(settings.sound);
   // Kept from the first visit, since after it a newcomer looks like a returning player.
@@ -406,6 +412,7 @@ async function load() {
   warmShaders();
   selectTrack(state.tracks[0]);
   placeAtSpawn();
+  state.drop.board();
   drawPreviews();
   buildMeters();
   document.body.classList.add('ready');
@@ -573,7 +580,8 @@ function buildMeters() {
 function placeAtSpawn() {
   const k = state.player.kart;
   k.reset(SPAWN.x, SPAWN.z, SPAWN.heading);
-  k.settle(STEP, state.world);
+  // Long enough to lie along the slope it's parked on.
+  k.settle(1, state.world);
   k.sync(0);
   state.cameraYaw = k.heading;
   placeCamera(1);
@@ -589,6 +597,7 @@ function enter(mode) {
   $('hud').hidden = false;
   document.body.classList.remove('sheet');
   document.body.classList.toggle('racing', mode !== 'free');
+  state.drop.stop();
   setDusk(0);
   clearPresses();
 }
@@ -704,12 +713,59 @@ function justUnlocked() {
   return performance.now() - state.unlockedAt < UNLOCK_PRESS;
 }
 
+/** Leaves the title screen: by way of the Beartle Bus the first time, straight to the menu after that. */
+function leaveTitle() {
+  if (!state.drop.waiting) {
+    toMenu();
+    return;
+  }
+  state.mode = 'drop';
+  dockLogo(true);
+  state.drop.begin(camera);
+  $('press').textContent = onTouch() ? 'Tap to thank the driver' : 'Press Enter to thank the driver';
+  $('title').classList.add('riding');
+  clearPresses();
+}
+
+/** A press during the ride thanks the driver, who honks back; one during the drop skips the rest. */
+function pressInDrop() {
+  if (state.drop.thankable) {
+    state.drop.thank();
+    $('press').textContent = 'You thanked the driver';
+    play('horn');
+  } else if (!state.drop.riding) {
+    skipDrop();
+  }
+}
+
+/** Cuts the drop short: the bear in its kart, and the menu. */
+function skipDrop() {
+  $('title').classList.remove('riding');
+  state.drop.skip(camera);
+  toMenu();
+}
+
+/** Sounds out the drop, and brings the menu in once the bear has landed. */
+function dropEvent(event) {
+  if (event === 'leap') {
+    $('title').classList.remove('riding');
+    play('wind');
+  } else if (event === 'chute') play('chute');
+  else if (event === 'land') {
+    play('land');
+    play('bump');
+  } else if (event === 'done') {
+    toMenu();
+  }
+}
+
 /** Goes back to the title screen. */
 function toTitle() {
   state.mode = 'title';
   playMusic('title');
   $('menu').hidden = true;
   dockLogo(false);
+  $('press').textContent = onTouch() ? 'Tap to start' : 'Press Enter';
   clearPresses();
 }
 
@@ -1793,6 +1849,21 @@ function countDown(dt) {
 let last = performance.now();
 let accumulator = 0;
 
+/**
+ * The menus' own view: a slow, high flight round the front of Brookings,
+ * above the trees on its lawn.
+ * @param {number} t Seconds.
+ */
+function idleCamera(t) {
+  const a = Math.sin(t * 0.035) * 0.55;
+  const x = 320 + Math.cos(a) * 175;
+  const z = -223 + Math.sin(a) * 175;
+  camera.position.set(x, state.world.groundAt(x, z) + 30, z);
+  camera.lookAt(320, state.world.groundAt(320, -223) + 12, -223);
+  camera.fov = FOV;
+  camera.updateProjectionMatrix();
+}
+
 /** One animation frame. */
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1805,6 +1876,7 @@ function frame(now) {
     if (document.body.classList.contains('sheet')) document.body.classList.remove('sheet');
     else if (!$('options').hidden) closeOptions();
     else if (state.mode === 'menu') toTitle();
+    else if (state.mode === 'drop') skipDrop();
     else if (state.mode === 'results') toMenu();
     else togglePause();
   }
@@ -1843,17 +1915,12 @@ function frame(now) {
     }
     keepPace((now - before) / 1000);
   }
-  if (state.mode === 'title' || state.mode === 'menu') {
-    // Idle on the menus: a slow, high flight round the front of Brookings,
-    // above the trees on its lawn.
-    const t = now / 1000;
-    const a = Math.sin(t * 0.035) * 0.55;
-    const x = 320 + Math.cos(a) * 175;
-    const z = -223 + Math.sin(a) * 175;
-    camera.position.set(x, state.world.groundAt(x, z) + 30, z);
-    camera.lookAt(320, state.world.groundAt(320, -223) + 12, -223);
+  if (['title', 'drop', 'menu'].includes(state.mode)) {
+    idleCamera(now / 1000);
     if (state.mode === 'menu') navigateMenu();
-    else if (consume('confirm') && !justUnlocked()) toMenu();
+    else if (consume('confirm') && !justUnlocked()) (state.mode === 'drop' ? pressInDrop : leaveTitle)();
+    state.drop.update(dt, now / 1000, camera, dropEvent);
+    particles.update(dt);
   } else {
     if (state.mode === 'paused' || state.mode === 'results') navigateMenu();
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
@@ -1942,7 +2009,11 @@ $('resume').addEventListener('click', togglePause);
 $('restart').addEventListener('click', () => (state.resume === 'free' ? startFree() : startRace()));
 $('quit').addEventListener('click', toMenu);
 $('pause-button').addEventListener('click', togglePause);
-$('title').addEventListener('click', () => state.mode === 'title' && state.world && !justUnlocked() && toMenu());
+$('title').addEventListener('click', () => {
+  if (!state.world || justUnlocked()) return;
+  if (state.mode === 'title') leaveTitle();
+  else if (state.mode === 'drop') pressInDrop();
+});
 // Out of sight, the game waits, silent.
 document.addEventListener('visibilitychange', () => {
   releaseAll();
