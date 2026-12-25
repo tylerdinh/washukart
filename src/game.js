@@ -215,8 +215,10 @@ const state = {
   lastPlace: 0,
   /** @type {!Map<!Object, number>} When each racer was last robbed of hype. */
   robbed: new Map(),
-  /** @type {!Object<string, number>} How many times the player has done what each hint teaches. */
+  /** @type {!Object<string, boolean>} What the player has done of what the hints teach, and the modes they've played. */
   hints: parseSaved(HINTS_KEY),
+  /** Whether this is the player's first go at the mode, the only one with hints. */
+  teaching: false,
   /** Whether hype mode was running last frame, and when it was last set off, to flare the meter. */
   wasHyped: false,
   ignitedAt: -Infinity,
@@ -261,30 +263,23 @@ const state = {
 };
 
 /**
- * Hints shown at the moment they're needed: how many times the player must
- * do the thing before each stops showing, and its text for keys and for
- * touch.
+ * Tips shown at the moment they're needed, the first time a mode is played
+ * and until the player has done what each one teaches. A few words at most,
+ * for keys and for touch.
  */
 const HINTS = {
-  drive: {learned: 2, keys: '<kbd class="arrow">↑</kbd> to drive, <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to steer',
-    touch: 'Slide left thumb to steer'},
-  rocket: {learned: 1, keys: '<kbd class="arrow">↑</kbd> on the last red light for a rocket start',
-    touch: 'Tap <b>Drift</b> on the last red light for a rocket start'},
-  drift: {learned: 3, keys: 'Hold <kbd>Enter</kbd> and steer to drift. Let go to boost',
-    touch: 'Hold <b>Drift</b> and steer. Let go to boost'},
-  item: {learned: 2, keys: '<kbd>E</kbd> to use it', touch: 'Tap <b>Item</b>'},
-  air: {learned: 3, keys: '<kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to spin, <kbd>Enter</kbd> to grab. Let go to land',
-    touch: 'Slide: spin. <b>Drift</b>: grab. Let go to land'},
-  bail: {learned: Infinity, keys: 'Let go before you land', touch: 'Let go before you land'},
-  charged: {learned: 2, keys: 'Hype is full! Press <kbd>F</kbd>', touch: 'Hype is full! Tap <b>Hype</b>'},
-  hype: {learned: 2, keys: 'In the air, tap <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd>',
-    touch: 'In the air, tap <b>Drift</b>'},
-  kickoff: {learned: 2, keys: '<kbd class="arrow">↑</kbd> to drive, <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to steer. Hit the ball in the blue goal',
-    touch: 'Slide left thumb to steer. Hit the ball in the blue goal'},
-  honey: {learned: 2, keys: 'Hold <kbd>Left click</kbd> to use honey and speed up', touch: 'Hold <b>Honey</b> to speed up'},
-  jump: {learned: 2, keys: '<kbd>Right click</kbd> to jump at a high ball', touch: '<b>Jump</b> at a high ball'},
-  flip: {learned: 3, keys: '<kbd>Right click</kbd> again with a direction to flip into the ball', touch: '<b>Jump</b> twice to flip into the ball'},
-  lost: {learned: Infinity, keys: 'Off course! Press <kbd>R</kbd>', touch: 'Off course!'},
+  drive: {keys: '<kbd class="arrow">↑</kbd> <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> Drive', touch: 'Slide to steer'},
+  drift: {keys: 'Hold <kbd>Enter</kbd> to drift', touch: 'Hold <b>Drift</b> in turns'},
+  item: {keys: '<kbd>E</kbd> Use item', touch: 'Tap <b>Item</b>'},
+  air: {keys: '<kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> Spin', touch: 'Slide to spin'},
+  bail: {keys: 'Let go to land', touch: 'Let go to land'},
+  charged: {keys: '<kbd>F</kbd> Hype!', touch: 'Tap <b>Hype</b>'},
+  hype: {keys: '<kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd> in the air', touch: '<b>Drift</b> in the air'},
+  lost: {keys: '<kbd>R</kbd> Reset', touch: 'Off course!'},
+  kickoff: {keys: 'Score in the blue goal', touch: 'Score in the blue goal'},
+  honey: {keys: 'Hold <kbd>Left click</kbd> for speed', touch: 'Hold <b>Honey</b> for speed'},
+  jump: {keys: '<kbd>Right click</kbd> Jump', touch: 'Tap <b>Jump</b>'},
+  flip: {keys: 'Jump twice to flip', touch: 'Jump twice to flip'},
 };
 /** Seconds the hype-mode hint stays up, and the one after a bail. */
 const HYPE_HINT = 4;
@@ -787,6 +782,7 @@ function startFree() {
   state.items.clear();
   state.items.group.visible = false;
   Object.assign(state.player, {item: null, finishTime: null});
+  teach('free');
   state.raceTime = 0;
   state.trail = [];
   state.rescue.reset();
@@ -824,6 +820,7 @@ function startRace(course = state.track) {
   state.items.reset();
   state.traffic.setVisible(!inSky());
   state.traffic.scatter(state.player.kart.x, state.player.kart.z);
+  teach('race');
   state.raceTime = 0;
   state.countdown = COUNTDOWN + 0.6;
   // Silence for the countdown; the race theme starts on "Go".
@@ -857,6 +854,7 @@ function startBall(side = state.side) {
   state.items.group.visible = false;
   state.traffic.setVisible(false);
   state.shake = 0;
+  teach('ball');
   state.ball.start({size: side, difficulty: settings.difficulty});
   setMusicTempo(1);
   playNext();
@@ -1882,23 +1880,29 @@ function drawTricks(dt) {
   }
 }
 
-/** @return {boolean} Whether the player has done what a hint teaches often enough. */
+/** @return {boolean} Whether the player has done what a hint teaches, or played a mode. */
 function learned(name) {
-  return (state.hints[name] || 0) >= HINTS[name].learned;
+  return Boolean(state.hints[name]);
 }
 
-/** Counts the player doing what a hint teaches. */
+/** Remembers the player doing what a hint teaches, or playing a mode. */
 function learn(name) {
   if (learned(name)) return;
-  state.hints[name] = (state.hints[name] || 0) + 1;
+  state.hints[name] = true;
   save(HINTS_KEY, JSON.stringify(state.hints));
+}
+
+/** Gives hints if the player's new to a mode: race, free or ball. */
+function teach(mode) {
+  state.teaching = !learned(mode);
+  learn(mode);
 }
 
 /** @return {?string} The hint the player needs most right now, a key of HINTS. */
 function pickHint() {
   const {kart, item, offCourse} = state.player;
   const t = state.raceTime;
-  if (state.mode === 'countdown') return !learned('drive') ? 'drive' : !learned('rocket') ? 'rocket' : null;
+  if (state.mode === 'countdown') return learned('drive') ? null : 'drive';
   if (state.mode !== 'free' && (state.mode !== 'race' || state.player.finishTime != null)) return null;
   if (state.bailHint > 0) return 'bail';
   if (kart.launched) return learned('air') ? null : 'air';
@@ -1910,12 +1914,12 @@ function pickHint() {
   return t < DRIFT_HINT && !learned('drift') ? 'drift' : null;
 }
 
-/** Shows the hint for the moment, until the player has done what it teaches often enough. */
+/** Shows the hint for the moment, if the player's still new to this. */
 function drawHint(dt) {
   const pick = onTheBall() ? () => state.ball.hintFor(learned) : pickHint;
   state.hypeHint = Math.max(0, state.hypeHint - dt);
   state.bailHint = Math.max(0, state.bailHint - dt);
-  const name = pick();
+  const name = state.teaching ? pick() : null;
   const html = name ? `<span>${HINTS[name][onTouch() ? 'touch' : 'keys']}</span>` : '';
   if (html !== state.hintShown) {
     state.hintShown = html;

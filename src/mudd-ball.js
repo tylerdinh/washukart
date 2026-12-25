@@ -37,6 +37,9 @@ const REPLAY = {before: 3.4, after: 1.1, rate: 60};
 const OVERTIME_TEMPO = 1.12;
 /** Seconds before a landing that a kart starts leveling out for it: upright already, and the more for being upside down and for each radian a second it's turning. */
 const LEVEL_BEFORE = {upright: 0.35, over: 0.5, turning: 0.12};
+/** Seconds into a player's first match that each hint comes up, and how long it stays. */
+const HINT_AT = {honey: 6, jump: 14, flip: 22};
+const HINT_FOR = 5;
 /** Seconds the final score stands before the results. */
 const FULL_TIME = 2.4;
 
@@ -522,6 +525,7 @@ export class MuddBall {
       play('countdown');
     } else if (e.type === 'go') {
       flash('Go!', 0.7, 0, 'green');
+      learn('kickoff');
       play('go');
     } else if (e.type === 'land') {
       this.karts[e.kart].squash = Math.min(0.3, e.speed * 0.022);
@@ -532,7 +536,6 @@ export class MuddBall {
       this.burst(e, Math.round(4 + hard * 16), 4 + hard * 9, ['#fff3cf', '#ffd27a', '#8a5a2c']);
       if (mine) {
         shake(0.12 + hard * 0.4);
-        learn('kickoff');
       }
       if (mine && e.shot) ticker('Shot on goal');
     } else if (e.type === 'bounce') {
@@ -676,9 +679,8 @@ export class MuddBall {
     const k = this.me;
     if (phase === 'kickoff') return learned('kickoff') ? null : 'kickoff';
     if (phase !== 'play' || k.wrecked > 0) return null;
-    if (this.time > 6 && k.boost > 20 && !learned('honey')) return 'honey';
-    if (this.time > 14 && !learned('jump')) return 'jump';
-    return this.time > 22 && learned('jump') && !learned('flip') ? 'flip' : null;
+    const name = Object.keys(HINT_AT).find((n) => this.time > HINT_AT[n] && this.time < HINT_AT[n] + HINT_FOR);
+    return name && !learned(name) && (name !== 'honey' || k.boost > 0) ? name : null;
   }
 
   /** @return {!Array<!Object>} Everyone's name, side and doings, best first. */

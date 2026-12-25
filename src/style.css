@@ -567,10 +567,14 @@ body[data-mode='drop'] .title-screen {
 }
 
 /* On what's just been added: the rainbow running through it, and a pulse. */
+.menu-list button:has(.new) {
+  white-space: nowrap;
+}
+
 .new {
   position: relative;
   display: inline-block;
-  margin-left: 0.55em;
+  margin-left: 1.15em;
   font-size: 0.62em;
   vertical-align: 0.32em;
   color: transparent;
@@ -586,9 +590,8 @@ body[data-mode='drop'] .title-screen {
 /* Its row runs on past the rest to fit it, where they're all just as wide as the longest name. */
 @media (min-width: 761px) and (min-height: 481px) {
   .menu-list button:has(.new) {
-    margin-right: -46px;
+    margin-right: -58px;
     padding-right: 20px;
-    white-space: nowrap;
   }
 }
 
