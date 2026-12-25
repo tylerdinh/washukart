@@ -610,14 +610,11 @@ export class MuddBall {
       const kmh = String(Math.round(e.speed * 3.6));
       // One line for a screen reader, which can't see whose colors the card is in.
       $('goal-said').textContent = `${TEAMS[e.team].name} goal. ${bear.name}${own ? ', own goal' : `, ${kmh} km/h`}${helper && `, assist ${helper}`}`;
-      // The card's for whoever scored, and nobody did if it went in off its own side.
-      if (!own) {
-        const facts = [helper && `Assist ${helper}`, `${kmh} km/h`].filter(Boolean);
-        $('goal-card').dataset.edge = TEAMS[bear.team].name.toLowerCase();
-        // Joined so that a line breaks between them, never inside one.
-        $('goal-card').innerHTML = `<b>${bear.name}</b><span>${facts.map((fact) => fact.replaceAll(' ', '\u00a0')).join(' · ')}</span>`;
-        $('goal-card').classList.add('show');
-      }
+      const facts = [own && 'Own goal', helper && `Assist ${helper}`, `${kmh} km/h`].filter(Boolean);
+      $('goal-card').dataset.edge = TEAMS[bear.team].name.toLowerCase();
+      // Joined so that a line breaks between them, never inside one.
+      $('goal-card').innerHTML = `<b>${bear.name}</b><span>${facts.map((fact) => fact.replaceAll(' ', '\u00a0')).join(' · ')}</span>`;
+      $('goal-card').classList.add('show');
     }
     // The music's for a goal worth celebrating.
     if (e.team === 0) this.game.playBurst('goal');
