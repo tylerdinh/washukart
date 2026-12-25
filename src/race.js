@@ -302,6 +302,29 @@ export function elevation(profile, s) {
 }
 
 /**
+ * Where on a raised deck a racer that came off it goes back: some way short
+ * of where it left, but never the far side of a gap it's already over. Down a
+ * gap, it goes just past it, as there may be no run-up to clear it with.
+ * @param {!Array<!Array<(number|string|null)>>} profile Pieces, as SKYWAY.
+ * @param {number} s Samples from its start that the racer had got to.
+ * @param {number} back How many samples to set it back.
+ * @return {number} Samples from the deck's start.
+ */
+export function fallBack(profile, s, back) {
+  if (elevation(profile, s) === null) {
+    let end = 0;
+    for (const [length] of profile) {
+      end += length;
+      if (s < end) return end + 1;
+    }
+  }
+  for (let n = 1; n <= back; n++) {
+    if (s - n < 0 || elevation(profile, s - n) === null) return s - n + 1;
+  }
+  return s - back;
+}
+
+/**
  * One coordinate of a uniform Catmull-Rom spline.
  * @return {number}
  */

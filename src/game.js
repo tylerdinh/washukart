@@ -7,20 +7,22 @@ import * as THREE from 'three';
 import {Driver} from './ai.js';
 import {track} from './analytics.js';
 import {Rescue, edgeNudge, landsWithin} from './assist.js';
-import {play, setEffects, setEngine, setMuffled, setScreech, sleepAudio, startAudio} from './audio.js';
+import {hushWind, play, setEffects, setEngine, setMuffled, setScreech, sleepAudio, startAudio} from './audio.js';
 import {Course} from './course.js';
 import {Drop} from './drop.js';
-import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, releaseAll} from './input.js';
+import {clearPresses, consume, initInput, onGas, onTouch, pollGamepad, prefersTouch, readControls, readPlay, releaseAll, setLayout} from './input.js';
 import {ITEMS, Items} from './items.js';
 import {AIR_GRAVITY, CHARACTERS, HYPE_TIME, Kart} from './kart.js';
-import {duckMusic, playMusic, preloadMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
+import {MuddBall, onPitch} from './mudd-ball.js';
+import {duckMusic, endBurst, playBurst, playMusic, playSong, preloadMusic, resumeMusic, setMusic, setMusicHype, setMusicTempo, sleepMusic} from './music.js';
 import {Particles} from './particles.js';
 import {Post} from './post.js';
 import {SKY_CIRCUIT, advanceProgress, buildTrack, finished, formatTime, halfWidths, leapOf, nearTrack, ordinal,
   profileLength, raceLength, shortcutsOf, standings} from './race.js';
+import {Jukebox, VOLUMES} from './soundtrack.js';
 import {load as recall, save} from './storage.js';
 import {Terrain} from './terrain.js';
-import {GRABS, GRADES} from './tricks.js';
+import {GRABS, GRADES, countUp} from './tricks.js';
 import {Traffic} from './traffic.js';
 import {SUNSET_DIRECTION, buildSky, buildWorld} from './world.js';
 
@@ -58,10 +60,8 @@ const SPAWN = {x: 380, z: -222.6, heading: Math.PI};
  * doesn't carry over.
  */
 const TRACKS = [
-  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop7', length: 'route-length', bestId: 'best',
-    preview: 'route-preview'},
-  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky5', length: 'sky-length', bestId: 'sky-best',
-    preview: 'sky-preview'},
+  {id: 'loop', name: 'Campus Loop', laps: 2, best: 'washukart.best.loop7'},
+  {id: 'sky', name: 'Sky Circuit', laps: 1, best: 'washukart.best.sky5'},
 ];
 /** How much room a CPU driver has either side on the Sky Circuit, in meters: plenty, on a wide deck. */
 const SKY_ROOM = 20;
@@ -121,7 +121,7 @@ scene.add(sun);
  * A kart in the race and what it knows about its race.
  * @typedef {{kart: !Kart, name: string, isPlayer: boolean, driver: ?Driver,
  *     progress: {index: number, lap: number}, item: ?string,
- *     finishTime: ?number, offCourse: number}}
+ *     finishTime: ?number, offCourse: number, astray: number}}
  */
 let Racer;
 
@@ -165,8 +165,13 @@ function parseSaved(key) {
   }
 }
 
+/** Where what's switched off on the soundtrack is remembered. */
+const SOUNDTRACK_KEY = 'washukart.soundtrack';
+/** What plays in Mudd Ball. */
+const jukebox = new Jukebox(VOLUMES.flatMap((v) => v.songs), parseSaved(SOUNDTRACK_KEY), Date.now());
+
 const state = {
-  /** title, menu, free, countdown, race, results or paused. */
+  /** title, menu, free, countdown, race, results, ball, balldone or paused. */
   mode: 'title',
   /** The mode to go back to from the pause menu. */
   resume: 'free',
@@ -193,6 +198,11 @@ const state = {
   /** The chase camera's eased heading, and how hard it is shaking. */
   cameraYaw: 0,
   shake: 0,
+  /** Whether a song's come on that hasn't been named yet. */
+  songDue: false,
+  /** When its name comes down again, and what'll take news down, for clearTimeout. */
+  songUntil: 0,
+  newsTimer: 0,
   /** Seconds left on the player's item roulette. */
   roulette: 0,
   rouletteTick: 0,
@@ -217,6 +227,8 @@ const state = {
   resultsIn: 0,
   /** @type {?{names: string, points: number}} The race's best landing. */
   bestTrick: null,
+  /** The fastest the player's gone this race, in km/h. */
+  topSpeed: 0,
   /** @type {!Array<{x: number, z: number, heading: number}>} Where the player was over the last few seconds of free drive. */
   trail: [],
   /** How much smaller than usual the picture is drawn, and what that did for the frame rate. */
@@ -241,6 +253,9 @@ const state = {
   trickCallout: null,
   /** When an overtake was last called out. */
   passedAt: -Infinity,
+  /** @type {?MuddBall} The Mudd Ball pitch and match, and how many a side play. */
+  ball: null,
+  side: 2,
   /** The race minimap's fit: scale and offset from map meters to canvas pixels. */
   mapFit: null,
 };
@@ -264,6 +279,11 @@ const HINTS = {
   charged: {learned: 2, keys: 'Hype is full! Press <kbd>F</kbd>', touch: 'Hype is full! Tap <b>Hype</b>'},
   hype: {learned: 2, keys: 'In the air, tap <kbd class="arrow">↓</kbd> <kbd class="arrow">↑</kbd> <kbd>Enter</kbd>',
     touch: 'In the air, tap <b>Drift</b>'},
+  kickoff: {learned: 2, keys: '<kbd class="arrow">↑</kbd> to drive, <kbd class="arrow">←</kbd> <kbd class="arrow">→</kbd> to steer. Hit the ball in the blue goal',
+    touch: 'Slide left thumb to steer. Hit the ball in the blue goal'},
+  honey: {learned: 2, keys: 'Hold <kbd>Left click</kbd> to use honey and speed up', touch: 'Hold <b>Honey</b> to speed up'},
+  jump: {learned: 2, keys: '<kbd>Right click</kbd> to jump at a high ball', touch: '<b>Jump</b> at a high ball'},
+  flip: {learned: 3, keys: '<kbd>Right click</kbd> again with a direction to flip into the ball', touch: '<b>Jump</b> twice to flip into the ball'},
   lost: {learned: Infinity, keys: 'Off course! Press <kbd>R</kbd>', touch: 'Off course!'},
 };
 /** Seconds the hype-mode hint stays up, and the one after a bail. */
@@ -298,6 +318,8 @@ const CHIME_GAP = 0.08;
 const CAMERA_SWING = 0.75;
 /** Seconds a landed or bailed jump stays called out. */
 const TRICK_CALLOUT = 1.3;
+/** Whether the player's device asks for less motion. */
+const STILL = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Seconds between callouts of overtakes, so a scrap for a place isn't shouted over. */
 const PASS_NEWS = 4;
 /** Trick points as shown: a trick worth 1 shows as 100. */
@@ -380,7 +402,7 @@ async function load() {
   const onTrack = [nearTrack({count: open.length, x: pick(x), z: pick(z)}, pick(half), 2.4),
     nearTrack(ground, new Float32Array(ground.count).fill(SKY_CIRCUIT.field.half), 2.4)];
   const leap = leapOf(state.route);
-  const keepClear = (x, z) => onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z)) ||
+  const keepClear = (x, z) => onPitch(x, z) || onTrack.some((near) => near(x, z)) || state.route.shortcuts.some((s) => nearLine(s, x, z)) ||
       nearLine(leap, x, z);
   const world = buildWorld(campus, new Terrain(terrain), renderer.capabilities.maxTextureSize, keepClear, state.route);
   state.world = world;
@@ -402,12 +424,17 @@ async function load() {
     scene.add(kart.mesh);
     kart.mesh.visible = i === 0;
     return {kart, name: character.name, isPlayer: i === 0, driver: null, progress: {index: 0, lap: 0},
-      item: null, finishTime: null, offCourse: 0};
+      item: null, finishTime: null, offCourse: 0, astray: 0};
   });
   state.player = state.racers[0];
   state.racers.slice(1).forEach((r, i) => {
     r.driver = new Driver(r, state.route, 1, CPU_LANES[i]);
   });
+  state.ball = new MuddBall({scene, world, camera, particles, play, flash, ticker, learn, playBurst, endBurst, setMusicTempo, cut: () => post.resetHistory(),
+    shake: (jolt) => {
+      if (!STILL.matches) state.shake = Math.max(state.shake, jolt);
+      return state.shake;
+    }});
   state.drop = new Drop(scene, state.player.kart, world);
   setDifficulty(settings.difficulty);
   setSound(settings.sound);
@@ -416,7 +443,6 @@ async function load() {
   selectTrack(state.tracks[0]);
   placeAtSpawn();
   state.drop.board();
-  drawPreviews();
   buildMeters();
   document.body.classList.add('ready');
   // The title theme plays from the start, if the browser allows sound
@@ -490,6 +516,160 @@ function openOptions(from) {
   clearPresses();
 }
 
+/** Opens a page off the main menu: the courses to race on, or how many play a side in a match. */
+function openPage(id) {
+  $('menu').hidden = true;
+  $(id).hidden = false;
+  if (id === 'races') lendPreview($(id));
+  // From the top, rather than on the Back it was last left by.
+  select($(id).querySelector('.menu-list button'));
+  clearPresses();
+}
+
+/** Goes back to the main menu from one of its pages. */
+function closePage(id) {
+  $(id).hidden = true;
+  $('menu').hidden = false;
+  lendPreview($('menu'));
+  clearPresses();
+}
+
+/**
+ * Puts a song on, says which, and has the next one follow it.
+ * @param {?Song} song None, for silence, if every song's switched off.
+ */
+function putOn(song) {
+  if (!song) {
+    playMusic(null);
+    hideSong();
+    showSoundtrack();
+    return;
+  }
+  playSong(song.id, playNext, () => jukebox.peek()?.id);
+  const banner = $('now-playing');
+  // The Soundtrack page marks what's playing itself, and with the music off there's nothing to name.
+  state.songDue = SOUNDS[settings.sound].music && $('soundtrack').hidden;
+  banner.querySelector('b').textContent = song.title;
+  banner.querySelector('small').textContent = song.artist;
+  if ('mediaSession' in navigator && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({title: song.title, artist: song.artist, album: volumeOf(song).name});
+    navigator.mediaSession.setActionHandler('nexttrack', playNext);
+    navigator.mediaSession.setActionHandler('previoustrack', () => putOn(jukebox.previous()));
+  }
+  showSoundtrack();
+}
+
+/** Names a song that's just come on. In a match that waits for play, so it's never up with a countdown or a goal. */
+function nameSong() {
+  const banner = $('now-playing');
+  const now = performance.now();
+  if (onTheBall() && state.ball.match.state.phase !== 'play') {
+    state.songUntil = 0;
+  } else if (state.songDue) {
+    state.songDue = false;
+    state.songUntil = now + SONG_TIME;
+  }
+  banner.classList.toggle('show', now < state.songUntil);
+}
+
+/** Takes the song's name down, on screen and on a phone's lock screen, once the jukebox is done. */
+function hideSong() {
+  state.songDue = false;
+  state.songUntil = 0;
+  $('now-playing').classList.remove('show');
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.metadata = null;
+  for (const action of ['nexttrack', 'previoustrack']) navigator.mediaSession.setActionHandler(action, null);
+}
+
+/** @return {!Object} The volume a song's on. */
+function volumeOf(song) {
+  return VOLUMES.find((v) => v.songs.includes(song));
+}
+
+/** Moves on to the next song. */
+function playNext() {
+  putOn(jukebox.next());
+}
+
+/** @return {boolean} Whether the jukebox has the music now: in a match, or on its own page. */
+function jukeboxOn() {
+  return state.mode === 'ball' || !$('soundtrack').hidden || (state.mode === 'paused' && state.resume === 'ball');
+}
+
+/** Fills the Soundtrack page: shuffling, then each volume's songs, with whether each is on. */
+function buildSoundtrack() {
+  const rows = VOLUMES.map((v) => `<h3 class="keys-head">${v.name}</h3>` + v.songs.map((s) =>
+    `<button data-song="${s.id}">${s.title}<small></small></button>`).join('')).join('');
+  $('songs').innerHTML = `<button id="next-song">Next Song<small></small></button><button id="set-shuffle">Shuffle<small></small></button>${rows}` +
+      '<button id="soundtrack-back">Back</button>';
+  $('next-song').addEventListener('click', playNext);
+  $('set-shuffle').addEventListener('click', () => {
+    jukebox.setShuffle(!jukebox.shuffle);
+    saveSoundtrack();
+  });
+  for (const button of document.querySelectorAll('[data-song]')) {
+    button.addEventListener('click', () => flipSong(button.dataset.song));
+  }
+  $('soundtrack-back').addEventListener('click', closeSoundtrack);
+}
+
+/** Switches a song on or off, moving on if it was playing, or starting up if nothing was. */
+function flipSong(id) {
+  const silent = !jukebox.now || !jukebox.isOn(jukebox.now.id);
+  jukebox.toggle(id);
+  if (silent || (jukebox.now.id === id && !jukebox.isOn(id))) playNext();
+  saveSoundtrack();
+}
+
+/** Remembers what's switched off and whether it shuffles. */
+function saveSoundtrack() {
+  save(SOUNDTRACK_KEY, JSON.stringify({off: [...jukebox.off], shuffle: jukebox.shuffle}));
+  showSoundtrack();
+}
+
+/** Shows what's on and what's playing on the Soundtrack page. */
+function showSoundtrack() {
+  $('set-shuffle').querySelector('small').textContent = jukebox.shuffle ? 'On' : 'Off';
+  for (const button of document.querySelectorAll('[data-song]')) {
+    const {song} = button.dataset;
+    const on = jukebox.isOn(song);
+    button.querySelector('small').textContent = !on ? 'Off' : jukeboxOn() && jukebox.now?.id === song ? 'Playing' : 'On';
+    button.classList.toggle('off', !on);
+  }
+  $('pause-soundtrack').querySelector('small').textContent = jukebox.now && jukebox.isOn(jukebox.now.id) ? jukebox.now.title : '';
+}
+
+/** Opens the Soundtrack page over the menu it was picked from, the soundtrack playing in place of the menu's music. */
+function openSoundtrack(from) {
+  state.soundtrackFrom = from;
+  $(from).hidden = true;
+  $('soundtrack').hidden = false;
+  duckMusic(false);
+  if (!onTheBall()) {
+    setMusicTempo(1);
+    playNext();
+  }
+  showSoundtrack();
+  clearPresses();
+}
+
+/** Closes the Soundtrack page, back to the music that was on. */
+function closeSoundtrack() {
+  $('soundtrack').hidden = true;
+  $(state.soundtrackFrom).hidden = false;
+  if (state.mode === 'paused') duckMusic(true);
+  if (!onTheBall()) playMusic(state.mode === 'paused' ? raceMusic() : 'menu');
+  if (!onTheBall()) hideSong();
+  clearPresses();
+}
+
+/** @return {?string} The music for the race or free drive that's paused, or null during its countdown. */
+function raceMusic() {
+  if (state.resume === 'free') return 'free';
+  return state.resume === 'countdown' ? null : state.track.id === 'sky' ? 'sky' : 'race';
+}
+
 /** Closes the Options page. */
 function closeOptions() {
   $('options').hidden = true;
@@ -551,28 +731,6 @@ function mapFit(t) {
   return {scale, ox: (size - (x1 - x0) * scale) / 2 - x0 * scale, oz: (size - (z1 - z0) * scale) / 2 - z0 * scale};
 }
 
-/** Draws the menu's course outline and campus snapshot. */
-function drawPreviews() {
-  for (const track of state.tracks) {
-    const t = track.route;
-    const f = mapFit(t);
-    const k = 200 / $('minimap').width;
-    let d = '';
-    for (let i = 0; i < t.count; i += 2) {
-      d += `${i ? 'L' : 'M'}${((t.x[i] * f.scale + f.ox) * k).toFixed(1)},${((t.z[i] * f.scale + f.oz) * k).toFixed(1)} `;
-    }
-    $(track.preview).querySelector('path').setAttribute('d', t.open ? d : `${d}Z`);
-    $(track.length).textContent = `${(raceLength(t, 1) / 1000).toFixed(1)} km, ${t.open ? 'one way' : `${track.laps} laps`}`;
-  }
-  const c = /** @type {!HTMLCanvasElement} */ ($('campus-preview'));
-  const g = c.getContext('2d');
-  const ground = state.world.ground;
-  // The main campus, from the athletic fields to Brookings.
-  const s = state.world.pxPerM;
-  const [minX, minZ] = state.world.bounds;
-  g.drawImage(ground, (-600 - minX) * s, (-460 - minZ) * s, 1100 * s, 635 * s, 0, 0, c.width, c.height);
-}
-
 /** Builds the race-progress markers and the hype meter. */
 function buildMeters() {
   $('progress').innerHTML = state.racers.map((r) =>
@@ -597,10 +755,16 @@ function enter(mode) {
   startAudio();
   duckMusic(false);
   state.mode = mode;
-  for (const id of ['title', 'menu', 'results', 'pause', 'options']) $(id).hidden = true;
+  if (mode !== 'ball') putBallAway();
+  for (const id of ['title', 'menu', 'results', 'pause', 'options', 'races', 'sides', 'soundtrack']) $(id).hidden = true;
   $('hud').hidden = false;
   document.body.classList.remove('sheet');
-  document.body.classList.toggle('racing', mode !== 'free');
+  document.body.classList.toggle('racing', !['free', 'ball'].includes(mode));
+  document.body.classList.toggle('ballgame', mode === 'ball');
+  // Nothing a race left on screen when it was quit comes along.
+  $('lights').className = 'lights';
+  $('wrong-way').hidden = true;
+  document.body.classList.remove('hype-ready', 'hype-ignite', 'has-item');
   state.drop.stop();
   setDusk(0);
   clearPresses();
@@ -653,7 +817,7 @@ function startRace(course = state.track) {
     r.kart.reset(x, z, Math.atan2(t.tz[index], t.tx[index]), t.floor[index]);
     r.kart.settle(STEP, state.world);
     r.kart.mesh.visible = true;
-    Object.assign(r, {progress: {index, lap: t.open ? 0 : -1}, item: null, finishTime: null, offCourse: 0});
+    Object.assign(r, {progress: {index, lap: t.open ? 0 : -1}, item: null, finishTime: null, offCourse: 0, astray: 0});
     if (r.driver) r.driver.stuckTime = 0;
   });
   state.items.group.visible = true;
@@ -667,7 +831,7 @@ function startRace(course = state.track) {
   state.lastLap = 0;
   state.lastCount = null;
   state.rescue.reset();
-  Object.assign(state, {resultsIn: 0, bestTrick: null, bailHint: 0, hypeHint: 0, trickCallout: null});
+  Object.assign(state, {resultsIn: 0, bestTrick: null, topSpeed: 0, bailHint: 0, hypeHint: 0, trickCallout: null});
   Object.assign(state, {gasAt: null, lapStart: 0, laps: [], roulette: 0, wrongWay: 0, lastPlace: 0,
     cameraYaw: state.player.kart.heading, robbed: new Map()});
   for (const r of state.racers) if (r.driver) r.driver.grudge = null;
@@ -679,15 +843,97 @@ function startRace(course = state.track) {
   track(`start/${state.track.id}`);
 }
 
+/**
+ * Kicks off a game of Mudd Ball against CPU players.
+ * @param {number=} side Players a side; as many as last time by default.
+ */
+function startBall(side = state.side) {
+  enter('ball');
+  state.side = side;
+  for (const r of state.racers) r.kart.mesh.visible = false;
+  placeAtSpawn();
+  state.course.show(false);
+  state.items.clear();
+  state.items.group.visible = false;
+  state.traffic.setVisible(false);
+  state.shake = 0;
+  state.ball.start({size: side, difficulty: settings.difficulty});
+  setMusicTempo(1);
+  playNext();
+  endBurst();
+  preloadMusic(['won', 'lost', 'goal']);
+  track(`start/ball-${side}`);
+}
+
+/** Clears the pitch off Mudd Field, if it's out. */
+function putBallAway() {
+  if (!state.ball?.match) return;
+  state.ball.end();
+  hideSong();
+  state.player.kart.mesh.visible = true;
+  document.body.classList.remove('ballgame', 'replaying');
+}
+
+/** @return {boolean} Whether Mudd Ball is what's being played, paused or not. */
+function onTheBall() {
+  return Boolean(state.ball?.match) && (['ball', 'balldone'].includes(state.mode) ||
+      (state.mode === 'paused' && state.resume === 'ball'));
+}
+
+/** Plays a frame of Mudd Ball. */
+function ballFrame(dt) {
+  const {ball} = state;
+  if (state.mode === 'paused') return;
+  const skip = ['confirm', 'jump', 'item', 'boost'].filter(consume).length > 0;
+  if (['hype', 'camera'].filter(consume).length) ball.swapCamera();
+  state.shake = Math.max(0, state.shake - dt * 2.2);
+  ball.frame(dt, readPlay(), settings.assist, skip && state.mode === 'ball');
+  particles.update(dt);
+  drawHint(dt);
+  state.messageTimer -= dt;
+  if (state.messageTimer <= 0) $('message').classList.remove('show');
+  if (ball.finished && state.mode === 'ball') showBallResults();
+}
+
+/** Shows how a game of Mudd Ball came out. */
+function showBallResults() {
+  state.mode = 'balldone';
+  const {score} = state.ball.match.state;
+  const won = score[0] > score[1];
+  hideSong();
+  playMusic(won ? 'won' : 'lost');
+  const rows = state.ball.table().map((r) => `<li class="${r.you ? 'you' : ''} ${r.team ? 'blue' : 'red'}"><span>${r.points}</span>` +
+      `<span><i>${r.name.slice(0, -r.short.length)}</i>${r.short}</span><span class="doings">${r.goals}</span><span class="doings">${r.assists}</span>` +
+      `<span class="doings">${r.saves}</span><span class="doings">${r.shots}</span></li>`);
+  fill($('results-list'), `<li class="columns"><span>Pts</span><span></span><span class="doings">Goals</span>` +
+      `<span class="doings">Assists</span><span class="doings">Saves</span><span class="doings">Shots</span></li>${rows.join('')}`);
+  const [red, blue] = $('final-score').children;
+  [red.textContent, blue.textContent] = score;
+  $('final-score').setAttribute('aria-label', `Final score: red ${score[0]}, blue ${score[1]}`);
+  fill($('results-cards'), '');
+  showResultsMenu(true);
+  $('results').hidden = false;
+  track(`ball-finish/${won ? 'won' : 'lost'}`);
+  clearPresses();
+}
+
+/** Words the results' menu for a race or for Mudd Ball, which has no time to share. */
+function showResultsMenu(ball) {
+  $('again').textContent = ball ? 'Play Again' : 'Race Again';
+  $('share').hidden = ball;
+  $('results').classList.toggle('ball-results', ball);
+}
+
 /** Opens or closes the pause menu. */
 function togglePause() {
   if (state.mode === 'paused') {
     state.mode = state.resume;
     $('pause').hidden = true;
     duckMusic(false);
-  } else if (['free', 'race', 'countdown'].includes(state.mode)) {
+  } else if (['free', 'race', 'countdown', 'ball'].includes(state.mode)) {
     state.resume = state.mode;
     state.mode = 'paused';
+    $('pause-soundtrack').hidden = state.resume !== 'ball';
     $('pause').hidden = false;
     lendPreview($('pause'));
     select($('resume'));
@@ -700,9 +946,10 @@ function togglePause() {
 function toMenu() {
   duckMusic(false);
   playMusic('menu');
+  putBallAway();
   state.mode = 'menu';
   setDusk(0);
-  for (const id of ['hud', 'results', 'pause', 'options']) $(id).hidden = true;
+  for (const id of ['hud', 'results', 'pause', 'options', 'races', 'sides']) $(id).hidden = true;
   // The title stays up behind the menu, its logo gliding into the corner.
   dockLogo(true);
   $('menu').hidden = false;
@@ -742,6 +989,7 @@ function pressInDrop() {
 function skipDrop() {
   $('title').classList.remove('riding');
   state.drop.skip(camera);
+  hushWind();
   toMenu();
 }
 
@@ -787,14 +1035,14 @@ function dockLogo(docked) {
     {transformOrigin: 'top left', transform: `translate(${first.left - last.left}px, ${first.top - last.top}px) ` +
       `scale(${first.width / last.width})`},
     {transformOrigin: 'top left', transform: 'none'},
-  ], {duration: 600, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'});
+  ], {duration: 600, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out')});
 }
 
-/** Shows the best race time on the menu. */
+/** Shows the best time on each course, on the menu and on its button. */
 function showBest() {
   for (const track of state.tracks || []) {
     const best = Number(recall(track.best));
-    $(track.bestId).textContent = best ? ledTime(best) : '--:--.--';
+    for (const el of document.querySelectorAll(`[data-best=${track.id}]`)) el.textContent = best ? formatTime(best) : 'No time yet';
   }
 }
 
@@ -848,6 +1096,45 @@ function respawn(r) {
   r.kart.settle(STEP, state.world);
 }
 
+/** How far beyond the edge of the road a racer still gets along it, in meters: just past the barriers, or in the wider garage and pool. */
+const ROAM = {beside: 4, indoors: 8};
+/** Seconds a racer can stay farther off than that before they're put back. */
+const ASTRAY = 1;
+/** What coming off the course costs: how far back a racer goes, in samples, and how long they sit there, in seconds. */
+const SET_BACK = {samples: 14, hold: 1.2};
+
+/** @return {number} How far from the middle of the road at route sample i still counts as on the course, in meters. */
+function roomAt(i) {
+  return state.route.half[i] + (state.course.indoors(i) ? ROAM.indoors : ROAM.beside);
+}
+
+/**
+ * Puts a racer that came off the course back on it, short of where it left
+ * and from a standstill, so leaving is never the quicker way.
+ * @param {!Racer} r
+ */
+function setBack(r) {
+  const {skyway} = state.course;
+  const i = r.progress.index;
+  r.progress.index = skyway.overhead(i) ? skyway.backFrom(i, SET_BACK.samples) : Math.max(0, i - SET_BACK.samples);
+  respawn(r);
+  Object.assign(r, {astray: 0});
+  Object.assign(r.kart, {vx: 0, vz: 0});
+  r.kart.stall(SET_BACK.hold);
+  if (!r.isPlayer) return;
+  state.rescue.reset();
+  play('bail');
+  showBack();
+}
+
+/** Brings the camera round behind a player just put back, and says so. */
+function showBack() {
+  state.cameraYaw = state.player.kart.heading;
+  placeCamera(1);
+  post.resetHistory();
+  ticker('Back on course');
+}
+
 /** Puts the player back on course, or in free drive, back where they were a little earlier. */
 function rescuePlayer() {
   state.rescue.reset();
@@ -858,13 +1145,14 @@ function rescuePlayer() {
     state.trail = [];
     k.reset(x, z, heading, y);
     k.settle(STEP, state.world);
+  } else if (!k.grounded || state.player.offCourse > roomAt(state.player.progress.index)) {
+    // Asked for on the way down, it costs what the fall would have.
+    setBack(state.player);
+    return;
   } else {
     respawn(state.player);
   }
-  state.cameraYaw = k.heading;
-  placeCamera(1);
-  post.resetHistory();
-  ticker('Back on course');
+  showBack();
 }
 
 /**
@@ -909,21 +1197,18 @@ function step(controls) {
   if (racing) {
     for (const r of state.racers) {
       const lap = r.progress.lap;
-      r.offCourse = advanceProgress(state.route, r.progress, r.kart.x, r.kart.z);
+      // On its wheels off the road, a racer gets no further along the course; in the air it may just be on a jump.
+      r.offCourse = advanceProgress(state.route, r.progress, r.kart.x, r.kart.z, r.kart.grounded ? roomAt(r.progress.index) : undefined);
       if (r.isPlayer && r.progress.lap > lap && lap >= 0 && r.progress.lap <= state.track.laps) completeLap();
       if (r.finishTime == null && finished(r.progress, state.route, state.track.laps)) finish(r);
     }
     state.course.update(STEP, active);
     for (const r of active) {
-      // Fell off the Skyway: back up on it, past the gap if it fell through one.
       const k = r.kart;
-      const back = state.course.skyway.fallAt(k.x, k.z);
-      if (back == null || !k.grounded || k.y > state.world.groundAt(k.x, k.z) + 0.5) continue;
-      r.progress.index = back;
-      respawn(r);
-      if (r.isPlayer) {
-        play('bail');
-      }
+      const i = r.progress.index;
+      const fell = k.grounded && state.course.skyway.overhead(i) && k.y < state.world.groundAt(k.x, k.z) + 0.5;
+      r.astray = k.grounded && r.finishTime == null && r.offCourse > roomAt(i) ? r.astray + STEP : 0;
+      if (fell || r.astray > ASTRAY) setBack(r);
     }
     state.items.update(STEP, order, itemEvent);
   }
@@ -996,11 +1281,8 @@ function shove(a, b) {
     ticker(`${hitter.kart.character.short} stole your hype`, true);
   } else if (hitter.isPlayer) {
     play('pickup');
-    ticker(`Hype stolen from ${victim.kart.character.short}`);
-    if (victim.driver) {
-      if (!victim.driver.grudge) ticker(`${victim.kart.character.short} wants payback`, true);
-      victim.driver.grudge = {target: hitter, time: GRUDGE};
-    }
+    ticker(`You stole ${victim.kart.character.short}'s hype`);
+    if (victim.driver) victim.driver.grudge = {target: hitter, time: GRUDGE};
   }
 }
 
@@ -1058,7 +1340,7 @@ function playerEvents(events) {
     } else if (e === 'trick') {
       learn('air');
       if (k.landedPoints > (state.bestTrick?.points || 0)) {
-        state.bestTrick = {names: joinTricks(k.landed), points: k.landedPoints};
+        state.bestTrick = {names: joinTricks(countUp(k.landed)), points: k.landedPoints};
       }
       play('landed');
       state.trickCallout = {names: joinTricks(k.landed), points: formatPoints(k.landedPoints), kind: 'landed',
@@ -1142,7 +1424,11 @@ function completeLap() {
 function ticker(text, bad = false) {
   const el = $('ticker');
   el.classList.toggle('bad', bad);
-  restart(el, text);
+  // More news while there's some up takes its place, rather than flying in again.
+  el.replaceChildren(Object.assign(document.createElement('span'), {textContent: text}));
+  el.classList.add('show');
+  clearTimeout(state.newsTimer);
+  state.newsTimer = setTimeout(() => el.classList.remove('show'), NEWS_TIME);
 }
 
 /**
@@ -1220,7 +1506,7 @@ function sparkle(k) {
  * turn the pages of the tricks.
  */
 function navigateMenu() {
-  const open = ['options', 'menu', 'results', 'pause'].map($).find((el) => !el.hidden);
+  const open = ['soundtrack', 'options', 'races', 'sides', 'menu', 'results', 'pause'].map($).find((el) => !el.hidden);
   if (!open) return;
   // Shift, the item key, is the back button on every menu, as Esc is.
   const back = consume('item');
@@ -1233,9 +1519,12 @@ function navigateMenu() {
   const buttons = [...open.querySelectorAll('.menu-list button:not([hidden])')];
   let i = buttons.findIndex((b) => b.classList.contains('selected'));
   if (i < 0) select(buttons[(i = 0)]);
-  const move = (consume('down') ? 1 : 0) - (consume('up') ? 1 : 0);
+  // The results' choices sit side by side, so left and right go through them too.
+  const move = (consume('down') ? 1 : 0) - (consume('up') ? 1 : 0) || (open.id === 'results' ? turn : 0);
   if (move) {
-    select(buttons[(i + move + buttons.length) % buttons.length]);
+    const to = buttons[(i + move + buttons.length) % buttons.length];
+    select(to);
+    to.scrollIntoView({block: 'nearest'});
     play('tick');
   }
   if (consume('confirm')) {
@@ -1243,7 +1532,9 @@ function navigateMenu() {
     if (chosen && document.body.classList.contains('ready')) chosen.click();
   }
   if (back) {
-    if (open.id === 'options') closeOptions();
+    if (open.id === 'soundtrack') closeSoundtrack();
+    else if (open.id === 'options') closeOptions();
+    else if (['races', 'sides'].includes(open.id)) closePage(open.id);
     else if (open.id === 'menu') toTitle();
     else if (open.id === 'pause') togglePause();
     else toMenu();
@@ -1284,6 +1575,10 @@ function turnTricks(by) {
   play('tick');
 }
 
+/** How long news stays up, and the name of a song that's come on, in milliseconds. */
+const NEWS_TIME = 1900;
+const SONG_TIME = 4500;
+
 /** Seconds from the player's finish to the results, to take the moment in. */
 const RESULTS_AFTER = 2.6;
 
@@ -1296,7 +1591,7 @@ function finish(r) {
   const place = standings(state.racers, state.route).indexOf(r) + 1;
   // A podium finish gets the winning tune; either way the results theme follows.
   playMusic(place <= 3 ? 'won' : 'lost');
-  flash(place === 1 ? 'You win!' : 'Finish', 3);
+  flash(place === 1 ? 'You win!' : 'Finish', 3, 0, place === 1 ? 'gold' : '');
   ticker(`${ordinal(place)} place in ${formatTime(r.finishTime)}`);
   const best = Number(recall(state.track.best));
   state.record = !best || r.finishTime < best;
@@ -1352,30 +1647,42 @@ function useItem(r) {
 function showResults() {
   state.mode = 'results';
   state.resume = 'race';
+  showResultsMenu(false);
+  // Afresh, so a new best makes its entrance each time.
+  fill($('results-cards'), '');
   $('results').hidden = false;
   clearPresses();
   renderResults();
+  if (state.record) play('landed');
 }
 
+/** @type {!WeakMap<!Element, string>} */
+const filled = new WeakMap();
+
+/** Puts HTML in an element if it isn't what's there: the results are drawn every frame, and mostly nothing's changed. */
+function fill(el, html) {
+  if (filled.get(el) === html) return;
+  filled.set(el, html);
+  el.innerHTML = html;
+}
+
+/** Draws a race's results as they stand. */
 function renderResults() {
   const rows = standings(state.racers, state.route).map((r, i) => {
-    const time = r.finishTime != null ? `<span class="led">${ledTime(r.finishTime)}</span>` : '<span>Racing</span>';
-    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.name}${r.isPlayer ? ' (you)' : ''}</span>${time}</li>`;
+    const time = r.finishTime != null ? `<span class="time">${formatTime(r.finishTime)}</span>` : '<span>Racing</span>';
+    return `<li class="${r.isPlayer ? 'you' : ''}"><span>${ordinal(i + 1)}</span><span>${r.isPlayer ? 'You' : r.name}</span>${time}</li>`;
   });
-  $('results-list').innerHTML = rows.join('');
+  fill($('results-list'), rows.join(''));
   const best = Number(recall(state.track.best));
-  $('results-best').textContent = state.record ? 'New best time!' : best ? `Your best: ${formatTime(best)}` : '';
   const trick = state.bestTrick;
-  $('results-trick').textContent = trick ? `Best trick: ${trick.names}, ${formatPoints(trick.points)}` : '';
-}
-
-/**
- * Formats seconds for the LED face, which needs a fixed width: mm:ss.cc.
- * @param {number} t
- * @return {string}
- */
-function ledTime(t) {
-  return formatTime(t).padStart(8, '0');
+  const stats = [
+    [state.record ? 'New best time' : best ? `Best ${formatTime(best)}` : 'Time', formatTime(state.player.finishTime)],
+    ['Top speed', `${Math.round(state.topSpeed)} km/h`],
+  ];
+  if (trick) stats.push(['Best trick', `${formatPoints(trick.points)} pts`]);
+  const cells = stats.map(([what, much]) => `<div><dt>${what}</dt><dd>${much}</dd></div>`).join('');
+  fill($('results-cards'),
+      `<div class="card stats${state.record ? ' record' : ''}" data-edge="gold"><dl>${cells}</dl>${trick ? `<p>${trick.names}</p>` : ''}</div>`);
 }
 
 /** Shares the race just finished, or where sharing isn't built in, copies it. */
@@ -1406,9 +1713,12 @@ function stamped() {
  * @param {number=} seconds
  * @param {(number|string)=} grade A trick grade, 1 to 6, which styles the message: the higher, the
  *     louder; or 'hype', stamped like a top grade.
+ * @param {string=} tone Its color: gold, green, blue or red; otherwise white.
  */
-function flash(text, seconds = 1.4, grade = 0) {
+function flash(text, seconds = 1.4, grade = 0, tone = '') {
+  $('message').dataset.tone = tone;
   $('message').dataset.grade = String(grade);
+  $('message').style.setProperty('--for', `${seconds}s`);
   restart($('message'), text);
   state.messageTimer = seconds;
 }
@@ -1500,6 +1810,7 @@ function ghostTrail(k) {
 function drawReadout() {
   const r = state.player;
   const k = r.kart;
+  if (r.finishTime == null) state.topSpeed = Math.max(state.topSpeed, k.speed * 3.6);
   const kmh = String(Math.round(k.speed * 3.6));
   const value = $('speed-value');
   if (value.textContent !== kmh) value.textContent = kmh;
@@ -1601,9 +1912,10 @@ function pickHint() {
 
 /** Shows the hint for the moment, until the player has done what it teaches often enough. */
 function drawHint(dt) {
+  const pick = onTheBall() ? () => state.ball.hintFor(learned) : pickHint;
   state.hypeHint = Math.max(0, state.hypeHint - dt);
   state.bailHint = Math.max(0, state.bailHint - dt);
-  const name = pickHint();
+  const name = pick();
   const html = name ? `<span>${HINTS[name][onTouch() ? 'touch' : 'keys']}</span>` : '';
   if (html !== state.hintShown) {
     state.hintShown = html;
@@ -1642,7 +1954,6 @@ function drawItem(dt) {
       const all = Object.values(ITEMS);
       name.textContent = all[Math.floor(Math.random() * all.length)].name;
       box.className = 'item race-only spinning';
-      $('item-does').textContent = '';
       play('tick');
     }
     if (state.roulette <= 0) {
@@ -1654,7 +1965,6 @@ function drawItem(dt) {
   const shown = r.item ? `${r.item}${r.uses}` : '';
   if (box.dataset.shown === shown && !box.classList.contains('spinning')) return;
   box.dataset.shown = shown;
-  $('item-does').textContent = r.item ? ITEMS[r.item].does : '';
   document.body.classList.toggle('has-item', Boolean(r.item));
   name.textContent = !r.item ? '' : r.uses > 1 ? `${ITEMS[r.item].name} ×${r.uses}` : ITEMS[r.item].name;
   box.className = `item race-only${r.item ? '' : ' empty'}`;
@@ -1824,7 +2134,7 @@ function countDown(dt) {
   }
   lights.className = 'lights on go';
   setTimeout(() => (lights.className = 'lights'), 900);
-  flash('Go!', 0.9);
+  flash('Go!', 0.9, 0, 'green');
   play('go');
   playMusic(state.track.id === 'sky' ? 'sky' : 'race');
   preloadMusic(['won', 'lost']);
@@ -1834,7 +2144,6 @@ function countDown(dt) {
     k.boost(1.2);
     learn('rocket');
     play('rocket');
-    ticker('Rocket start');
   } else if (state.gasAt != null && state.gasAt > COUNTDOWN - 0.5 && learned('rocket')) {
     // Only once they've had a rocket start: a beginner holds the gas from the off, and shouldn't pay for it.
     k.stall(0.9);
@@ -1874,10 +2183,13 @@ function frame(now) {
   pollGamepad();
   if (consume('pause')) {
     if (document.body.classList.contains('sheet')) document.body.classList.remove('sheet');
+    else if (!$('soundtrack').hidden) closeSoundtrack();
     else if (!$('options').hidden) closeOptions();
+    else if (!$('races').hidden) closePage('races');
+    else if (!$('sides').hidden) closePage('sides');
     else if (state.mode === 'menu') toTitle();
     else if (state.mode === 'drop') skipDrop();
-    else if (state.mode === 'results') toMenu();
+    else if (['results', 'balldone'].includes(state.mode)) toMenu();
     else togglePause();
   }
   if (consume('mute')) {
@@ -1885,6 +2197,14 @@ function frame(now) {
     saveSettings();
     ticker(`Sound: ${SOUNDS[settings.sound].name.toLowerCase()}`);
   }
+  setLayout(state.mode === 'ball', jukeboxOn());
+  nameSong();
+  const nextSong = consume('nextsong');
+  const lastSong = consume('lastsong');
+  // In the air in a match, the same keys roll the kart.
+  const songsFree = jukeboxOn() && (state.mode !== 'ball' || state.ball.me.grounded);
+  if (songsFree && nextSong) playNext();
+  else if (songsFree && lastSong) putOn(jukebox.previous());
   if (document.body.dataset.mode !== state.mode) document.body.dataset.mode = state.mode;
 
   const driving = ['free', 'race', 'results'].includes(state.mode);
@@ -1921,6 +2241,10 @@ function frame(now) {
     else if (consume('confirm')) (state.mode === 'drop' ? pressInDrop : leaveTitle)();
     state.drop.update(dt, now / 1000, camera, dropEvent);
     particles.update(dt);
+  } else if (onTheBall()) {
+    if (state.mode !== 'ball') navigateMenu();
+    ballFrame(dt);
+    if (state.mode === 'ball') keepPace((now - before) / 1000);
   } else {
     if (state.mode === 'paused' || state.mode === 'results') navigateMenu();
     for (const r of state.racers) if (r.kart.mesh.visible) r.kart.sync(state.time, dt);
@@ -1933,7 +2257,8 @@ function frame(now) {
   }
   const k = state.player.kart;
   const running = ['free', 'race', 'countdown', 'results'].includes(state.mode);
-  setEngine(k.speed, readControls().throttle, running);
+  if (onTheBall()) setEngine(state.ball.revs * Kart.topSpeed, readControls().throttle, state.mode === 'ball');
+  else setEngine(k.speed, readControls().throttle, running);
   setScreech(running && k.drifting !== 0 && k.grounded, k.driftTier);
   setMusicHype(running && k.hyped);
   particles.setView(camera, renderer.domElement.height);
@@ -1948,6 +2273,7 @@ window.addEventListener('resize', resize);
 resize();
 initInput();
 for (const tab of document.querySelectorAll('#trick-tabs [data-tab]')) tab.addEventListener('click', () => showTricks(tab));
+buildSoundtrack();
 for (const button of document.querySelectorAll('.menu-list button')) {
   button.addEventListener('pointerenter', () => select(button));
   button.addEventListener('click', () => select(button));
@@ -1964,6 +2290,8 @@ $('sheet-back').addEventListener('click', () => document.body.classList.remove('
 $('show-options').addEventListener('click', () => openOptions('menu'));
 $('pause-options').addEventListener('click', () => openOptions('pause'));
 $('options-back').addEventListener('click', closeOptions);
+$('show-soundtrack').addEventListener('click', () => openSoundtrack('options'));
+$('pause-soundtrack').addEventListener('click', () => openSoundtrack('pause'));
 $('set-difficulty').addEventListener('click', () => {
   setDifficulty(nextKey(DIFFICULTIES, settings.difficulty));
   saveSettings();
@@ -1988,7 +2316,7 @@ const wake = () => {
   startAudio();
   // The title theme plays on through the bear's drop.
   if (['title', 'drop'].includes(state.mode)) playMusic('title');
-  else if (state.mode === 'menu') playMusic('menu');
+  else if (state.mode === 'menu' && $('soundtrack').hidden) playMusic('menu');
   resumeMusic();
 };
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
@@ -1997,10 +2325,17 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
 $('play-race').addEventListener('click', () => startRace(state.tracks[0]));
 $('play-sky').addEventListener('click', () => startRace(state.tracks[1]));
 $('play-free').addEventListener('click', startFree);
-$('again').addEventListener('click', () => startRace());
+$('show-races').addEventListener('click', () => openPage('races'));
+$('races-back').addEventListener('click', () => closePage('races'));
+$('play-ball').addEventListener('click', () => openPage('sides'));
+for (const button of document.querySelectorAll('[data-side]')) {
+  button.addEventListener('click', () => startBall(Number(button.dataset.side)));
+}
+$('sides-back').addEventListener('click', () => closePage('sides'));
+$('again').addEventListener('click', () => (state.mode === 'balldone' ? startBall() : startRace()));
 $('results-menu').addEventListener('click', toMenu);
 $('resume').addEventListener('click', togglePause);
-$('restart').addEventListener('click', () => (state.resume === 'free' ? startFree() : startRace()));
+$('restart').addEventListener('click', () => ({free: startFree, ball: startBall}[state.resume] || startRace)());
 $('quit').addEventListener('click', toMenu);
 $('pause-button').addEventListener('click', togglePause);
 $('title').addEventListener('click', () => {

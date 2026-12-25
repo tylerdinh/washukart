@@ -7,15 +7,13 @@
 
 import * as THREE from 'three';
 import {AIR_GRAVITY} from './kart.js';
-import {elevation, fitProfile, profileLength} from './race.js';
+import {elevation, fallBack, fitProfile, profileLength} from './race.js';
 import {limestoneTexture, pavingTexture} from './textures.js';
 
 /** How far beyond the track's edge the deck and its rails reach, in meters. */
 const DECK_EDGE = 2;
 /** How far beyond the track's edge the rails stop a kart's middle: the deck's edge, less a kart's radius. */
 const RAIL_STOP = DECK_EDGE - 1.1;
-/** How far beside the deck a kart that went over the side still counts as having fallen off it. */
-const FALL_REACH = 30;
 /** How fast a kart in the air is turned onto the deck's line, in radians a second. */
 const GUIDE = 0.6;
 /** Seconds after touching a rail that a kart keeps turning to run along it. */
@@ -295,28 +293,26 @@ export class Skyway {
     return null;
   }
 
+  /** @return {boolean} Whether route sample i is up on the Skyway or over one of its gaps, where the ground is no place to be. */
+  overhead(i) {
+    const t = this.track;
+    const s = (i - this.start + t.count) % t.count;
+    if (s >= this.length) return false;
+    const h = this.elevation(s);
+    return h === null || this.top(t.x[i], t.z[i], h) - this.world.groundAt(t.x[i], t.z[i]) > 1.2;
+  }
+
   /**
-   * Where a kart on the ground under or beside the Skyway, having fallen
-   * through a gap or over the side, goes back up to.
-   * @param {number} x
-   * @param {number} z
-   * @return {?number} The route sample to put it back on, past any gap it
-   *     fell through; null if (x, z) isn't under or beside the deck.
+   * Where a racer that came off the Skyway goes back up to. It goes by how
+   * far they'd got rather than the deck nearest where they landed, since the
+   * course winds back over itself.
+   * @param {number} i The route sample they'd got to.
+   * @param {number} back How many samples to set them back.
+   * @return {number} A route sample.
    */
-  fallAt(x, z) {
-    const at = this.locate(x, z, DECK_EDGE + FALL_REACH);
-    if (!at) return null;
-    const h = this.elevation(at.s);
-    if (h !== null) {
-      const lifted = this.top(x, z, h) - this.world.groundAt(x, z);
-      return lifted > 1.2 ? this.sample(Math.min(this.length, Math.ceil(at.s) + 2)) : null;
-    }
-    let end = 0;
-    for (const [length] of this.profile) {
-      end += length;
-      if (at.s < end) return this.sample(end + 1);
-    }
-    return null;
+  backFrom(i, back) {
+    const {count} = this.track;
+    return this.sample(fallBack(this.profile, (i - this.start + count) % count, back));
   }
 
   /**

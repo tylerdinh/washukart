@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {Air, COMBOS, GRABS, GRADES, RETURN_TIME, SPINS, SPIN_HOLD, anyCombo, chooseGrab, TAP_WINDOW, TWEAK_TIME, grade, score} from '../src/tricks.js';
+import {Air, COMBOS, GRABS, GRADES, RETURN_TIME, SPINS, SPIN_HOLD, anyCombo, chooseGrab, TAP_WINDOW, TWEAK_TIME, countUp, grade, score} from '../src/tricks.js';
 
 /** Runs a jump's clock forward in small steps with the controls held. */
 function fly(air, seconds, {held = false, steer = 0, down = false} = {}) {
@@ -167,4 +167,8 @@ test("the Bear's Den ends back in the seat with the kart square, however long it
   const {bailed, names} = air.land();
   assert.ok(!bailed);
   assert.deepEqual(names, ["Tweaked Bear's Den"]);
+});
+
+test('a long string of tricks is counted up in the order each first came', () => {
+  assert.deepEqual(countUp(['Handstand', 'Superman', 'Handstand', '4x Transfer', 'Handstand']), ['3x Handstand', 'Superman', '4x Transfer']);
 });

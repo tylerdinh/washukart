@@ -20,14 +20,6 @@
 }
 
 /* The grade stamps' face: an airy classical italic. */
-@font-face {
-  font-family: 'Cormorant Garamond';
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-  src: url(fonts/cormorant-garamond-700-italic.woff2) format('woff2');
-}
-
 /* The title logo's lettering, by Numerosity on DaFont, free for any use. */
 @font-face {
   font-family: 'Mayro Kart Retro';
@@ -65,7 +57,7 @@
  * The look of an early-2000s extreme-sports racer on a 480i television.
  * Numbers and titles in a heavy slanted face with chrome or gold gradient
  * fills and hard black outlines; labels in a pixel face; nothing boxed on
- * the HUD; grimy navy menus with masking tape and
+ * the HUD; grimy navy menus with some
  * grain; an orange bar for whatever is selected; announcements stamped on;
  * and scanlines over everything.
  */
@@ -375,7 +367,7 @@ body[data-mode='drop'] .title-screen {
 /* Menu screens: deep navy with a halftone, hazard-orange swooshes across
    the top and bottom, the logo repeated faintly, a list of dark stripes
    running off the left edge with a solid orange bar for the selection,
-   a preview on the right in a film-strip frame, and a button legend. */
+   and a preview on the right. */
 .menu-screen {
   position: fixed;
   inset: 0;
@@ -424,8 +416,7 @@ body[data-mode='drop'] .title-screen {
   }
 }
 
-.menu-screen .heading,
-.menu-screen .help {
+.menu-screen .heading {
   animation: from-left 250ms var(--ease-out) both;
 }
 
@@ -438,19 +429,27 @@ body[data-mode='drop'] .title-screen {
 }
 
 .menu-list > :nth-child(2) {
-  animation-delay: 80ms;
+  animation-delay: 70ms;
 }
 
 .menu-list > :nth-child(3) {
-  animation-delay: 120ms;
+  animation-delay: 100ms;
 }
 
 .menu-list > :nth-child(4) {
+  animation-delay: 130ms;
+}
+
+.menu-list > :nth-child(5) {
   animation-delay: 160ms;
 }
 
-.menu-screen .help {
-  animation-delay: 180ms;
+.menu-list > :nth-child(6) {
+  animation-delay: 190ms;
+}
+
+.menu-list > :nth-child(n + 7) {
+  animation-delay: 220ms;
 }
 
 .preview {
@@ -513,6 +512,21 @@ body[data-mode='drop'] .title-screen {
   border: 0;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
+  /* They run off the left edge, so that's the end that stays put. */
+  transform-origin: left center;
+}
+
+/* Everything that can be pressed gives a little under it. */
+:is(.menu-list button, .trick-tabs button, .sheet-back, .pause-button, .pads button) {
+  transition: scale 120ms var(--ease-out);
+}
+
+:is(.menu-list button, .trick-tabs button, .sheet-back, .pause-button):active {
+  scale: 0.97;
+}
+
+.pads button.down {
+  scale: 0.94;
 }
 
 .menu-list button small {
@@ -552,6 +566,41 @@ body[data-mode='drop'] .title-screen {
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
 }
 
+/* On what's just been added: the rainbow running through it, and a pulse. */
+.new {
+  position: relative;
+  display: inline-block;
+  margin-left: 0.55em;
+  font-size: 0.62em;
+  vertical-align: 0.32em;
+  color: transparent;
+  background: linear-gradient(90deg, #ff3f8e, #ff9a2e, #ffe04a, #6dff4a, #4ad8ff, #a77bff, #ff3f8e) 0 0 / 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  filter: drop-shadow(1.5px 0 0 var(--ink)) drop-shadow(-1.5px 0 0 var(--ink)) drop-shadow(0 1.5px 0 var(--ink)) drop-shadow(0 -1.5px 0 var(--ink));
+  animation: rainbow-slide 1.4s linear infinite, pulse 0.55s ease-in-out infinite alternate;
+}
+
+/* Its row runs on past the rest to fit it, where they're all just as wide as the longest name. */
+@media (min-width: 761px) and (min-height: 481px) {
+  .menu-list button:has(.new) {
+    margin-right: -46px;
+    padding-right: 20px;
+    white-space: nowrap;
+  }
+}
+
+@keyframes pulse {
+  from {
+    scale: 0.94;
+  }
+  to {
+    scale: 1.16;
+  }
+}
+
 body:not(.ready) .menu-list button {
   opacity: 0.5;
   pointer-events: none;
@@ -576,66 +625,44 @@ body:not(.ready) .menu-list button {
 .frame {
   display: grid;
   place-items: center;
-  height: 257px;
-  padding: 22px 0;
-  background:
-    var(--grain),
-    repeating-linear-gradient(90deg, transparent 0 10px, #d9dde2 10px 22px, transparent 22px 34px) 0 5px / 100% 10px no-repeat,
-    repeating-linear-gradient(90deg, transparent 0 10px, #d9dde2 10px 22px, transparent 22px 34px) 0 calc(100% - 5px) / 100% 10px no-repeat,
-    linear-gradient(#08090c, #08090c) 0 0 / 100% 20px no-repeat,
-    linear-gradient(#08090c, #08090c) 0 100% / 100% 20px no-repeat,
-    rgba(6, 9, 14, 0.8);
-  position: relative;
-  border: 3px solid #08090c;
-  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
-  transform: rotate(-1deg);
+  height: 302px;
+  overflow: hidden;
+  background: rgba(6, 9, 14, 0.8);
 }
 
-/* Masking tape holding the preview up. */
-.frame::before,
-.frame::after {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  width: 120px;
-  height: 28px;
-  background: var(--grain), rgba(232, 220, 180, 0.86);
-  box-shadow: 1px 2px 0 rgba(0, 0, 0, 0.25);
-  clip-path: polygon(3% 0, 97% 4%, 100% 50%, 96% 100%, 2% 96%, 0 40%);
+/* What a mode is, in a line under its picture. */
+.blurb {
+  margin: 14px 0 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
 }
 
-.frame::before {
-  top: -8px;
-  left: -34px;
-  transform: rotate(-32deg);
-}
-
-.frame::after {
-  bottom: 4px;
-  right: -36px;
-  transform: rotate(-28deg);
-}
-
-.pane[data-pane='free'] .frame {
-  height: 342px;
-}
-
-.frame svg {
-  width: 238px;
-  height: 238px;
-}
-
-.frame svg path {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 2.6;
-  stroke-linejoin: round;
-}
-
-.frame canvas {
+.frame img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Both courses, side by side, each cropped to where its karts are. */
+.maps {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.maps img:first-child {
+  object-position: 78% 50%;
+}
+
+.maps img:last-child {
+  object-position: 40% 50%;
+}
+
+/* Beside the menu the preview has the best times; without it, they're on the buttons. */
+#races small {
+  display: none;
 }
 
 .facts {
@@ -646,52 +673,46 @@ body:not(.ready) .menu-list button {
   font-size: 1.35rem;
 }
 
+/* A course's best time, under its picture. */
+.frame + .facts {
+  justify-content: center;
+  gap: 14px;
+  margin-top: 10px;
+  grid-template-columns: auto auto;
+}
+
 .facts dt {
-  font-family: var(--wide);
-  font-size: 16px;
-  font-style: normal;
-  font-weight: 700;
-  text-transform: uppercase;
-  line-height: 1.7;
-  color: var(--label);
-  text-shadow: var(--pixel-outline);
+  font-weight: 800;
+  color: var(--gold);
 }
 
 .facts dd {
   margin: 0;
 }
 
-.facts .led {
-  font-size: 1.1rem;
-}
-
+/* The controls: what each does beside its keys, a line under every row to follow across. */
 .keys {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 24px;
-  align-items: center;
+  grid-template-columns: max-content 1fr;
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
+  font-weight: 600;
 }
 
-/* The controls: short pixel labels beside keycaps. */
-.keys dt {
-  font-family: var(--wide);
-  font-size: 16px;
-  font-style: normal;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--label);
-  text-shadow: var(--pixel-outline);
-}
-
-.keys dd {
+.keys :is(dt, dd) {
   display: flex;
-  flex-wrap: nowrap;
-  white-space: nowrap;
   gap: 6px;
   align-items: center;
+  min-height: 33px;
   margin: 0;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.keys dt {
+  padding-right: 22px;
+  font-weight: 800;
+  color: var(--gold);
 }
 
 kbd {
@@ -736,9 +757,9 @@ body:not(.touch) .touch-only,
 }
 
 .goal {
-  margin: 0 0 10px;
-  font-size: 1rem;
-  font-weight: 700;
+  margin: 10px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -774,10 +795,11 @@ body:not(.touch) .touch-only,
 .trick-list {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 3px 16px;
+  gap: 7px 18px;
   align-items: center;
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.1rem;
+  font-weight: 600;
 }
 
 .trick-list dd {
@@ -795,7 +817,6 @@ body:not(.touch) .touch-only,
 
 /* Keys pressed together are joined by a plus; keys side by side are
    pressed one after another. */
-.keys .plus,
 .trick-list .plus,
 .trick-list .or {
   font-family: var(--wide);
@@ -806,7 +827,6 @@ body:not(.touch) .touch-only,
 .trick-list dt {
   white-space: nowrap;
 }
-
 
 /* The tricks' pages, each two lists side by side, under a row of tabs. */
 .trick-tabs {
@@ -850,20 +870,35 @@ body:not(.touch) .touch-only,
   align-items: start;
 }
 
-.pane[data-pane='controls'] > .goal {
-  margin: 8px 0 0;
+/* Racing and Pawket League side by side. */
+.how {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 36px;
 }
 
-.pane[data-pane='controls'] .keys {
-  row-gap: 5px;
-}
-
-.preview:has(> .pane[data-pane='tricks']:not([hidden])) {
-  width: min(820px, calc(100vw - 500px));
-}
-
-.column > .keys-head:first-child {
+.how .keys-head {
   margin-top: 0;
+}
+
+/* The pages to read want more width, and a plain dark ground behind the words. */
+.preview:has(> .pane:is([data-pane='controls'], [data-pane='tricks']):not([hidden])) {
+  width: min(840px, calc(100vw - 490px));
+  background: rgba(8, 13, 26, 0.94);
+}
+
+.preview :is(.keys, .trick-list, .trick-tabs) kbd:not(.arrow) {
+  padding: 4px 8px;
+  font-family: var(--display);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+/* One above the other, held upright. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .how {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* About: a few lines and the credits. */
@@ -908,73 +943,42 @@ body:not(.touch) .touch-only,
   display: none;
 }
 
-.help {
-  position: absolute;
-  left: 0;
-  bottom: 46px;
-  margin: 0;
-  padding: 8px 44px 8px 70px;
-  font-family: var(--wide);
-  font-size: 16px;
-  font-style: normal;
-  font-weight: 400;
-  text-transform: uppercase;
-  color: #e6ebf2;
-  background: var(--grain), rgba(4, 8, 18, 0.8);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
-}
-
-.results {
-  width: min(630px, calc(100% + 70px));
-  margin: 0 0 14px;
-  padding: 0;
-  list-style: none;
-}
-
-.results li {
+/* A card: a plain bar with something big on it and a line of facts under that. */
+.card {
+  --edge: #c9ced8;
   display: grid;
-  grid-template-columns: 3.2em 1fr auto;
-  align-items: baseline;
-  margin: 0 0 5px -70px;
-  padding: 7px 36px 8px 86px;
-  font-family: var(--display);
-  font-stretch: 125%;
-  font-size: 1.45rem;
-  font-style: italic;
-  font-weight: 900;
-  background: var(--grain), linear-gradient(180deg, rgba(40, 50, 70, 0.7), rgba(4, 8, 18, 0.7) 50%, rgba(10, 14, 26, 0.7));
-  clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+  gap: 3px;
+  align-content: start;
+  padding: 10px 20px 11px 16px;
+  color: #fff;
+  background: rgba(11, 11, 16, 0.86);
+  border-left: 8px solid var(--edge);
 }
 
-.results li span:first-child {
-  color: var(--label);
+.card[data-edge='red'] {
+  --edge: #d3122f;
 }
 
-.results li .led {
-  font-size: 1.05rem;
+.card[data-edge='blue'] {
+  --edge: #2fa8ff;
 }
 
-.results li.you {
-  background: var(--grain), linear-gradient(180deg, #ffb24a, var(--select) 48%, #c84f00 52%, #ff8a1c);
-  -webkit-text-stroke: 4px var(--ink);
-  paint-order: stroke fill;
+.card[data-edge='gold'] {
+  --edge: var(--gold);
 }
 
-.best-line {
-  margin: 0 0 6px;
-  font-weight: 600;
-  font-size: 1.2rem;
-  color: var(--muted);
+.card b {
+  font-size: 1.5rem;
+  line-height: 1.1;
 }
 
-#results-best {
-  color: var(--gold);
+.card span {
+  font: 700 14px/1.3 var(--wide);
 }
 
-#results-trick {
-  max-width: 34em;
-  margin-bottom: 22px;
-  font-size: 1rem;
+/* Nothing from the race shows through behind its results. */
+body:is([data-mode='results'], [data-mode='balldone']) .hud {
+  visibility: hidden;
 }
 
 /* HUD: no panels. Heavy slanted numbers with a hard black outline and an
@@ -992,7 +996,6 @@ body:not(.racing) .race-only {
 .lap,
 .readout,
 .item,
-.flyin,
 .location,
 .pause-button {
   font-family: var(--display);
@@ -1186,20 +1189,6 @@ body:not(.racing) .race-only {
 
 .item.spinning {
   color: #fff;
-}
-
-/* What the item does, in a few words beneath its name. */
-.item-does {
-  position: fixed;
-  top: calc(max(18px, env(safe-area-inset-top)) + 98px);
-  right: 30px;
-  font-family: var(--wide);
-  font-size: 16px;
-  font-style: normal;
-  font-weight: 700;
-  text-align: right;
-  text-transform: uppercase;
-  text-shadow: var(--pixel-outline);
 }
 
 .location {
@@ -1581,6 +1570,9 @@ body:not(.racing) .race-only {
   paint-order: stroke fill;
   text-shadow: 2px 2px 0 #000;
   opacity: 0;
+  translate: -100% 0;
+  /* Gone, it fades where it is, and only then goes back off the edge. */
+  transition: opacity 250ms var(--ease-out), translate 0s 250ms;
 }
 
 /* Clear of the bus's name. */
@@ -1600,23 +1592,9 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 }
 
 .ticker.show {
-  animation: band 2s ease-out forwards;
-}
-
-@keyframes band {
-  0% {
-    opacity: 1;
-    transform: translateX(-100%);
-  }
-  10%,
-  80% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(0);
-  }
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0s, translate 220ms var(--ease-out);
 }
 
 @keyframes fade {
@@ -1629,44 +1607,54 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
   }
 }
 
+/* The big words are in the logo's lettering, each in one bright color inside a
+   thick dark edge, so they read at a glance over sky or crowd. */
 .flyin {
+  --fill: linear-gradient(180deg, #fff 30%, #ffe98a 85%);
   position: fixed;
   top: 32%;
   left: 0;
   right: 0;
+  font-family: 'Mayro Kart Retro', var(--display);
+  font-size: clamp(3rem, 9.5vw, 8.4rem);
+  font-stretch: normal;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.05;
   text-align: center;
-  font-size: clamp(3.4rem, 11vw, 7rem);
   text-transform: uppercase;
   opacity: 0;
   will-change: transform, opacity;
 }
 
-/* A landing's grade is set in an airy classical italic, so Godlike and Ascendant read as heavenly. */
+.flyin[data-tone='gold'],
 .flyin:not([data-grade='0']) {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-weight: 700;
-  font-stretch: normal;
+  --fill: linear-gradient(180deg, #fff27a 18%, #ffc21a 52%, #ff8a00 88%);
 }
 
-/* Its strokes are finer than Saira's, so a thinner outline leaves the fill showing. */
-.flyin:not([data-grade='0']) span {
-  -webkit-text-stroke-width: 8px;
+.flyin[data-tone='green'] {
+  --fill: linear-gradient(180deg, #eaff9a 15%, #7df03c 60%, #2fbf2a 90%);
 }
 
-.flyin:not([data-grade='0']) span::after {
-  -webkit-text-stroke-width: 3px;
+.flyin[data-tone='blue'] {
+  --fill: linear-gradient(180deg, #d8f1ff 15%, #59b8ff 60%, #2385f0 90%);
+}
+
+.flyin[data-tone='red'] {
+  --fill: linear-gradient(180deg, #ffd9d0 15%, #ff6b5e 55%, #e01b24 90%);
 }
 
 /* Outlined with strokes, not stacked drop-shadow filters: those re-rendered
    the whole word every frame of the slam and stalled the GPU. The span draws
-   the ink outline and shadow; its copy on top the select ring and chrome. */
+   the ink edge and shadow; its copy on top draws the color. */
 .flyin span {
   position: relative;
   display: inline-block;
-  color: transparent;
-  -webkit-text-stroke: 12px var(--ink);
+  color: var(--ink);
+  white-space: nowrap;
+  -webkit-text-stroke: 0.2em var(--ink);
   paint-order: stroke fill;
-  text-shadow: 6px 6px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0.03em 0.05em 0 var(--ink);
 }
 
 .flyin span::after {
@@ -1675,10 +1663,10 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
   left: 0;
   top: 0;
   color: transparent;
-  background: var(--chrome);
+  background: var(--fill);
   -webkit-background-clip: text;
   background-clip: text;
-  -webkit-text-stroke: 6px var(--select);
+  -webkit-text-stroke: 0;
   text-shadow: none;
 }
 
@@ -1701,9 +1689,8 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 
 .flyin[data-grade='4'],
 .flyin[data-grade='5'] {
-  font-size: clamp(3.8rem, 12.5vw, 8rem);
+  font-size: clamp(3.1rem, 10.5vw, 9rem);
 }
-
 
 /* A landing's grade slams in fast, holds just long enough to read, and is gone. */
 .flyin.show:not([data-grade='0']) {
@@ -1717,7 +1704,7 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 /* Ascendant, past Godlike: bigger, haloed, the rainbow racing, and the
    quake running the whole time it's up. */
 .flyin[data-grade='6'] {
-  font-size: clamp(4.2rem, 14vw, 9rem);
+  font-size: clamp(3.2rem, 11.5vw, 9.6rem);
 }
 
 /* The halo: a golden ring floating over the word, and a glowing burst with
@@ -1787,9 +1774,8 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 }
 
 .flyin.show {
-  animation: slam 1.4s var(--ease-out) forwards;
+  animation: slam 280ms var(--ease-out) both, leave 200ms var(--ease-out) calc(var(--for) - 200ms) forwards;
 }
-
 
 @keyframes grade-stamp {
   0% {
@@ -1818,16 +1804,22 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
     opacity: 0;
     transform: scale(1.8) rotate(-4deg);
   }
-  12% {
+  60% {
     opacity: 1;
     transform: scale(0.92) rotate(-4deg);
   }
-  20%,
-  78% {
+  100% {
     opacity: 1;
     transform: scale(1) rotate(-4deg);
   }
-  100% {
+}
+
+@keyframes leave {
+  from {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+  }
+  to {
     opacity: 0;
     transform: scale(1.1) rotate(-4deg);
   }
@@ -1910,11 +1902,6 @@ body:not(.racing) .pause-button {
     radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.3) 100%);
 }
 
-/* Its keys mean nothing on a touch screen. */
-.touch .help {
-  display: none;
-}
-
 /* With no pointer to light a choice up, every one reads as ready to tap. */
 .touch .menu-list button {
   color: #fff;
@@ -1983,7 +1970,8 @@ body:not(.touch) .pause-button {
 
 .touch[data-mode='countdown'] .touch-controls,
 .touch[data-mode='race'] .touch-controls,
-.touch[data-mode='free'] .touch-controls {
+.touch[data-mode='free'] .touch-controls,
+.touch[data-mode='ball'] .touch-controls {
   --big: min(92px, 23vw);
   --small: min(64px, 17.5vw);
   position: fixed;
@@ -2132,14 +2120,6 @@ body:not(.touch) .pause-button {
   top: calc(max(16px, env(safe-area-inset-top)) + 44px);
   right: max(18px, env(safe-area-inset-right));
   font-size: 1.1rem;
-}
-
-.touch .item-does {
-  top: calc(max(16px, env(safe-area-inset-top)) + 71px);
-  right: max(18px, env(safe-area-inset-right));
-  font-size: 14px;
-  letter-spacing: -0.03em;
-  white-space: nowrap;
 }
 
 .touch .progress {
@@ -2364,32 +2344,18 @@ body:not(.touch) .pause-button {
     top: 16px;
   }
 
-  .results {
-    width: 100%;
-  }
-
-  .results li {
-    padding-right: 26px;
-    font-size: 1.05rem;
-  }
-
-  .results li .led {
-    font-size: 0.9rem;
-  }
-
-  .results li span:nth-child(2) {
-    white-space: nowrap;
-  }
-
   .title-screen.docked .logo {
     top: max(18px, env(safe-area-inset-top));
     right: max(16px, env(safe-area-inset-right));
     font-size: 0.18rem;
   }
 
-  .help,
   .preview {
     display: none;
+  }
+
+  #races small {
+    display: block;
   }
 
   .sheet #preview {
@@ -2398,6 +2364,7 @@ body:not(.touch) .pause-button {
     z-index: 2;
     display: block;
     width: 100%;
+    min-height: 0;
     padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 28px
       max(20px, env(safe-area-inset-left));
     overflow-y: auto;
@@ -2474,8 +2441,21 @@ body:not(.touch) .pause-button {
     padding: 20px 18px;
   }
 
+  .how {
+    gap: 18px 20px;
+  }
+
   .keys {
-    column-gap: 12px;
+    font-size: 0.95rem;
+    font-stretch: 82%;
+  }
+
+  .keys dt {
+    padding-right: 12px;
+  }
+
+  .keys dd {
+    gap: 4px;
   }
 
   .trick-list dd {
@@ -2502,29 +2482,23 @@ body:not(.touch) .pause-button {
     right: 36px;
   }
 
-  .sheet .keys.touch-only {
-    gap: 12px 10px;
-    font-size: 1rem;
+  .sheet .keys {
+    font-size: 1.1rem;
+  }
+
+  .sheet .keys :is(dt, dd) {
+    min-height: 40px;
   }
 }
 
 /* The narrowest phones: room for the longest name beside a time. */
 @media (max-width: 400px) {
   .touch .flyin {
-    font-size: 3rem;
+    font-size: 2.6rem;
   }
 
   .title-screen.docked .logo {
     font-size: 0.155rem;
-  }
-
-  .results li {
-    grid-template-columns: 2.6em 1fr auto;
-    font-size: 0.95rem;
-  }
-
-  .results li .led {
-    font-size: 0.9rem;
   }
 
   /* The number alone, leaving the item's words the rest of the line. */
@@ -2541,14 +2515,17 @@ body:not(.touch) .pause-button {
     padding: 9px 20px;
   }
 
-  .sheet .keys.touch-only {
-    grid-template-columns: auto 1fr auto 1fr;
-    gap: 12px 14px;
+  .how {
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
   }
 
-  .sheet .keys-head {
-    margin-top: 0;
-    padding-bottom: 12px;
+  .sheet .keys {
+    font-size: 1rem;
+  }
+
+  .sheet .keys :is(dt, dd) {
+    min-height: 36px;
   }
 
   .heading {
@@ -2568,63 +2545,6 @@ body:not(.touch) .pause-button {
     padding: 8px 24px 9px 84px;
     font-size: 1.2rem;
   }
-
-  .results {
-    width: min(500px, 100%);
-    margin-bottom: 8px;
-  }
-
-  .results li {
-    margin-bottom: 3px;
-    padding-top: 3px;
-    padding-bottom: 4px;
-  }
-
-  #results .best-line {
-    font-size: 0.9rem;
-  }
-}
-
-/* Too short for the results and the buttons under them: the standings on the left, what to do next on the right. */
-@media (max-height: 480px), (min-width: 761px) and (max-height: 760px) {
-  #results:not([hidden]) {
-    display: grid;
-    grid-template-columns: 1.5fr 1fr;
-    grid-template-rows: auto auto auto 1fr;
-    column-gap: 26px;
-    align-content: start;
-  }
-
-  #results .heading {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-
-  #results .results {
-    grid-row: 2;
-    width: 100%;
-  }
-
-  #results .menu-list {
-    grid-area: 2 / 2 / span 3;
-    grid-template-columns: 1fr;
-    align-content: start;
-    width: 100%;
-    margin-left: 0;
-  }
-
-  #results .menu-list button {
-    padding-left: 34px;
-  }
-
-  #results .menu-list button.selected::before {
-    left: 12px;
-  }
-
-  #results .best-line {
-    grid-column: 1;
-    margin-bottom: 4px;
-  }
 }
 
 @media (max-height: 480px) and (max-width: 700px) {
@@ -2636,5 +2556,766 @@ body:not(.touch) .pause-button {
   .trick-list {
     grid-template-columns: 8.4rem 1fr;
     column-gap: 10px;
+  }
+}
+
+/*
+ * Mudd Ball: the race's readings make way for a score on a steel plate, the
+ * honey left to boost with, and an arrow to a ball out of sight.
+ */
+body:not(.ballgame) .ball-only,
+body:not(.ballgame) .ball-pads,
+.ballgame .race-pads,
+.ballgame .hud > :is(.hype, .hype-glow, .minimap, .location, .readout, .tricks) {
+  display: none;
+}
+
+.score {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  align-items: stretch;
+  font-size: 2.5rem;
+  line-height: 1;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%) skewX(-10deg);
+}
+
+.score b {
+  min-width: 1.7em;
+  padding: 7px 12px 9px;
+  text-align: center;
+  text-shadow: var(--hard);
+}
+
+:is(.score, .final) .red {
+  background: linear-gradient(180deg, #ff5a5f, #d3122f 45%, #8d0a1e);
+}
+
+:is(.score, .final) .blue {
+  background: linear-gradient(180deg, #9fdcff, #2fa8ff 45%, #125f9e);
+}
+
+.score span {
+  display: grid;
+  place-items: center;
+  min-width: 4.6em;
+  font-size: 1.65rem;
+  color: var(--gold);
+  background: #0b0b10;
+}
+
+.score.late span {
+  color: var(--behind);
+}
+
+/* The boost left, as a share. A number of its own, so the gauge can sweep to it. */
+@property --honey {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+:is(.honey, .ball-pads [data-touch='item']) {
+  transition: --honey 0ms var(--ease-out);
+}
+
+.honey {
+  --size: 124px;
+  position: fixed;
+  right: max(26px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  display: grid;
+  align-content: center;
+  width: var(--size);
+  height: var(--size);
+  text-align: center;
+  background: radial-gradient(circle, #10141c 57%, transparent 58%),
+    conic-gradient(from 210deg, #ffb21a calc(var(--honey, 0) * 300deg), rgba(10, 14, 24, 0.75) 0 300deg, transparent 0);
+  border-radius: 50%;
+}
+
+.honey b {
+  font-size: 2.5rem;
+  line-height: 1;
+  color: transparent;
+  background: var(--gilt);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.honey span {
+  font: 700 13px var(--wide);
+}
+
+.ball-arrow {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  background: var(--gold);
+  clip-path: polygon(100% 50%, 25% 100%, 45% 50%, 25% 0);
+}
+
+.ball-arrow[hidden] {
+  display: none;
+}
+
+.replaying .hud > :is(.honey, .hint, .ball-arrow),
+.replaying .touch-controls {
+  visibility: hidden;
+}
+
+.replaying .hud::after {
+  content: 'Replay';
+  position: fixed;
+  top: max(84px, calc(env(safe-area-inset-top) + 72px));
+  left: 50%;
+  font: 700 18px var(--wide);
+  text-shadow: var(--pixel-outline);
+  text-transform: uppercase;
+  transform: translateX(-50%);
+}
+
+.pads.ball-pads button[data-touch='hype'] {
+  grid-area: 1 / 1;
+  opacity: 0.8;
+}
+
+.pads.ball-pads button[data-touch='jump'] {
+  grid-area: 1 / 2;
+}
+
+.pads.ball-pads button[data-touch='down'] {
+  grid-area: 2 / 1;
+}
+
+.pads.ball-pads button[data-touch='item'] {
+  grid-area: 2 / 2;
+  opacity: 1;
+  color: var(--label);
+  border-color: var(--label);
+}
+
+/* On touch the honey left fills the Honey button itself. */
+.pads.ball-pads button[data-touch='item']:not(.down) {
+  background: linear-gradient(0deg, rgba(255, 150, 20, 0.75) calc(var(--honey, 0) * 100%), rgba(20, 36, 65, 0.7) 0);
+}
+
+.touch .honey {
+  display: none;
+}
+
+.touch .score {
+  font-size: 1.7rem;
+}
+
+.touch .score span {
+  min-width: 4em;
+  font-size: 1.15rem;
+}
+
+.ballgame .hint,
+.ballgame.touch .hint {
+  top: calc(max(12px, env(safe-area-inset-top)) + 62px);
+  bottom: auto;
+}
+
+/* The Soundtrack page: more songs than fit a small screen, so it scrolls. */
+#songs {
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+
+#songs .keys-head {
+  grid-column: 1 / -1;
+  margin: 10px 0 6px 90px;
+}
+
+/* Each song's state sits beside its name, so a volume fits on the screen. */
+#songs button {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: 7px 8px;
+  font-size: 1.4rem;
+  white-space: nowrap;
+}
+
+#songs button small {
+  margin-top: 0;
+}
+
+#songs button.off:not(.selected) {
+  opacity: 0.55;
+}
+
+/* What's playing: a plain bar like the goal card's, level with it, as a song comes on. */
+.now-playing {
+  position: fixed;
+  left: max(34px, env(safe-area-inset-left));
+  bottom: max(34px, 7vh, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  align-items: center;
+  max-width: 30vw;
+  padding: 10px 18px 11px 14px;
+  color: #fff;
+  background: rgba(11, 11, 16, 0.86);
+  border-left: 4px solid #c9ced8;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 8px;
+  transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out);
+}
+
+.now-playing span {
+  grid-row: 1 / 3;
+  font-size: 1.5rem;
+}
+
+.now-playing :is(b, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-playing b {
+  padding-right: 3px;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.now-playing small {
+  font: 700 12px/1.2 var(--wide);
+}
+
+.now-playing.show {
+  opacity: 1;
+  translate: 0 0;
+}
+
+/* Upright on a phone, where the buttons have the bottom, under the big word. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .now-playing {
+    top: calc(max(104px, 15%) + 74px);
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+    max-width: calc(100vw - 24px);
+  }
+}
+
+/* On its side, in the corner beside the score. */
+@media (max-height: 480px) {
+  .now-playing {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+    max-width: min(30vw, calc(50vw - 110px));
+  }
+
+  .now-playing b {
+    font-size: 16px;
+  }
+
+  #songs {
+    max-height: calc(100vh - 90px);
+  }
+}
+
+/* In a match the big word is up under the score, clear of the goal and what's going off in it. */
+.ballgame .flyin {
+  top: max(104px, 15%);
+  font-size: clamp(3rem, 9vw, 7.6rem);
+}
+
+/* Below the hint while there's one up. */
+.ballgame:has(.hint:not(:empty)) .flyin {
+  top: max(134px, 15%);
+}
+
+.ballgame.touch:has(.hint:not(:empty)) .flyin {
+  top: 172px;
+}
+
+@media (max-height: 480px) {
+  .ballgame .flyin {
+    top: 68px;
+    font-size: 2.9rem;
+  }
+
+  .ballgame.touch:has(.hint:not(:empty)) .flyin {
+    top: 130px;
+  }
+}
+
+/* The goal card, over the bottom of the picture. */
+.goal-card {
+  position: fixed;
+  left: 50%;
+  bottom: max(34px, 7vh, env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 150ms;
+}
+
+.goal-card.show {
+  opacity: 1;
+  transition-delay: 500ms;
+}
+
+/* Held upright, it's just above the buttons; on its side, a phone has room between them. */
+@media (orientation: portrait) {
+  .touch .goal-card {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 206px);
+  }
+}
+
+@media (max-height: 480px) {
+  .touch .goal-card {
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Heard, not seen. */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/*
+ * The results of a race or a match: one panel in the middle of the screen,
+ * with everything in it as wide as everything else. What happened, then what
+ * stood out, then what to do next. Plain dark rows, with no texture on them,
+ * so it's quick to read.
+ */
+#results.overlay:not([hidden]) {
+  --gap: 12px;
+  --inset: 22px;
+  display: grid;
+  grid-template-columns: min(760px, 100%);
+  gap: var(--gap);
+  align-content: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+    max(24px, env(safe-area-inset-left));
+  overflow-y: auto;
+  background: rgba(9, 15, 29, 0.8);
+}
+
+/* It all rises in together, as the one panel it is. */
+#results.overlay:not([hidden]) {
+  animation: appear 200ms var(--ease-out) both;
+}
+
+#results > * {
+  animation: rise 260ms var(--ease-out) both;
+}
+
+#results .menu-list > * {
+  animation: none;
+  transform-origin: center;
+}
+
+@keyframes rise {
+  from {
+    translate: 0 18px;
+  }
+}
+
+#results .heading {
+  justify-self: start;
+  margin: 0 0 4px;
+  padding: 5px 48px 7px var(--inset);
+  font-size: 2rem;
+}
+
+/*
+ * The final score is the end of the heading: the scoreboard's two colors, as
+ * tall as it is and cut to its slant, with a dark line before each.
+ */
+#results.ball-results .heading {
+  display: flex;
+  padding: 0;
+}
+
+#results.ball-results .heading > span {
+  padding: 5px 14px 7px var(--inset);
+}
+
+.final {
+  --cut: 26px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--ink);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* Each reaches half a slant into the other, so both are as wide, whatever's in them. */
+.final b {
+  display: grid;
+  place-items: center;
+  min-width: 2.9em;
+  margin: 0 calc(var(--cut) / -2) 0 4px;
+  padding: 0 calc(var(--cut) / 2 + 0.6em);
+  text-shadow: var(--hard);
+  clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+}
+
+.final b + b {
+  margin: 0 0 0 calc(4px - var(--cut) / 2);
+}
+
+#results:not(.ball-results) .final {
+  display: none;
+}
+
+.results {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font: italic 900 1.4rem/1.2 var(--display);
+  font-stretch: 112%;
+  list-style: none;
+}
+
+.results li {
+  display: grid;
+  grid-template-columns: 3.2em minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 9px var(--inset) 10px;
+  background: rgba(10, 13, 22, 0.88);
+}
+
+.ball-results .results li {
+  grid-template-columns: 3.2em minmax(0, 1fr) repeat(4, 84px);
+}
+
+.results li > span:first-child {
+  color: var(--gold);
+}
+
+.results li > span:nth-child(2) {
+  white-space: nowrap;
+}
+
+.results li.you {
+  background: #b34e00;
+}
+
+.results li.you > span:first-child {
+  color: #fff;
+}
+
+/* Upright, each digit as wide as the next, so times line up to compare. */
+.results .time,
+.results .doings {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.results .doings {
+  text-align: center;
+}
+
+.results .columns {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 0.95rem;
+  font-stretch: 100%;
+  text-transform: uppercase;
+  background: none;
+}
+
+.results .columns > span {
+  font-style: normal;
+  font-weight: 700;
+  color: #dfe6ef;
+}
+
+/* A flag in the side's color before each name. */
+.results li:is(.red, .blue) > span:nth-child(2)::before {
+  content: '';
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-right: 0.5em;
+  background: #d3122f;
+  border: 2px solid #fff;
+}
+
+.results li.blue > span:nth-child(2)::before {
+  background: #2fa8ff;
+}
+
+/* A match has nothing to say there, so the rest closes up and stays in the middle. */
+.cards:empty {
+  display: none;
+}
+
+/* What stood out: big numbers over the table's own width, and a line about the last. */
+.stats {
+  gap: 10px;
+  padding: 14px var(--inset) 15px calc(var(--inset) - 8px);
+}
+
+.stats dl {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 16px;
+  margin: 0;
+}
+
+.stats dt {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: #dfe6ef;
+}
+
+.stats dd {
+  margin: 0;
+  font: italic 900 1.9rem/1.15 var(--display);
+  font-stretch: 112%;
+  white-space: nowrap;
+}
+
+/* A new best is stamped on once the panel's settled. */
+.record div:first-child :is(dt, dd) {
+  color: var(--gold);
+}
+
+.record div:first-child dd {
+  transform-origin: left center;
+  animation: stamp 340ms var(--ease-pop) 320ms both;
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 1.6;
+  }
+}
+
+/* The points are what they'll look for. */
+.stats div:last-child dd {
+  color: var(--gold);
+}
+
+.stats p {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+#results .menu-list {
+  grid-template-columns: none;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+#results .menu-list button {
+  padding: 11px 10px 12px;
+  font-size: 1.4rem;
+  text-align: center;
+  white-space: nowrap;
+  color: #fff;
+  clip-path: none;
+}
+
+#results .menu-list button::before {
+  content: none;
+}
+
+/* Surnames alone, where a whole name won't fit. */
+@media (max-width: 900px) {
+  .results li i {
+    display: none;
+  }
+}
+
+/* Upright on a phone. */
+@media (max-width: 600px) {
+  #results.overlay:not([hidden]) {
+    --gap: 10px;
+    --inset: 14px;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  #results .heading {
+    font-size: 1.6rem;
+  }
+
+  .results {
+    gap: 3px;
+    font-size: 1.1rem;
+    font-stretch: 100%;
+  }
+
+  .results li {
+    grid-template-columns: 2.6em minmax(0, 1fr) auto;
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+
+  .ball-results .results li {
+    grid-template-columns: 2em minmax(0, 1fr) repeat(4, 10.6vw);
+  }
+
+  .results .columns {
+    font-size: 0.8rem;
+    font-stretch: 75%;
+  }
+
+  .stats {
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 11px;
+  }
+
+  .stats dl {
+    grid-auto-columns: auto;
+    gap: 10px;
+    justify-content: space-between;
+  }
+
+  .stats dt {
+    font-size: 0.8rem;
+    font-stretch: 85%;
+  }
+
+  .stats dd {
+    font-size: 1.25rem;
+    font-stretch: 90%;
+  }
+
+  .stats p {
+    font-size: 0.95rem;
+  }
+
+  #results .menu-list button {
+    min-height: 46px;
+    font-size: 1.05rem;
+    font-stretch: 90%;
+  }
+}
+
+/* On its side there's no height for one column: the table on the left, the rest beside it. */
+@media (max-height: 480px) {
+  #results.overlay:not([hidden]) {
+    --gap: 8px;
+    --inset: 14px;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 14px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  #results .heading {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+    font-size: 1.3rem;
+  }
+
+  .results {
+    grid-row: 2 / span 2;
+    align-content: start;
+    gap: 3px;
+    font-size: 1.1rem;
+  }
+
+  .results li {
+    padding-top: 6px;
+    padding-bottom: 7px;
+  }
+
+  .ball-results .results li {
+    grid-template-columns: 2.2em minmax(0, 1fr) repeat(4, 58px);
+    padding-top: 5px;
+    padding-bottom: 6px;
+  }
+
+  .results .columns {
+    font-size: 0.8rem;
+  }
+
+  .stats {
+    gap: 6px;
+    padding-top: 9px;
+    padding-bottom: 10px;
+  }
+
+  .stats dl {
+    grid-auto-columns: auto;
+    gap: 10px;
+    justify-content: space-between;
+  }
+
+  .stats dt {
+    font-size: 0.8rem;
+    font-stretch: 85%;
+  }
+
+  .stats dd {
+    font-size: 1.2rem;
+    font-stretch: 90%;
+  }
+
+  .stats p {
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+
+  #results .menu-list {
+    grid-auto-flow: row;
+    align-content: start;
+    gap: 6px;
+  }
+
+  #results .menu-list button {
+    min-height: 42px;
+    padding: 8px 10px 9px;
+    font-size: 1.1rem;
+  }
+
+  /* A match has just its table and its choices, which fit in one column after all. */
+  #results.overlay.ball-results:not([hidden]) {
+    --gap: 6px;
+    grid-template-rows: none;
+    grid-template-columns: min(620px, 100%);
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .ball-results .results {
+    grid-row: auto;
+  }
+
+  #results.ball-results .menu-list {
+    grid-auto-flow: column;
   }
 }

@@ -50,12 +50,19 @@
   <link rel="modulepreload" href="src/race.js">
   <link rel="modulepreload" href="src/assist.js">
   <link rel="modulepreload" href="src/storage.js">
+  <link rel="modulepreload" href="src/soundtrack.js">
   <link rel="modulepreload" href="src/ai.js">
   <link rel="modulepreload" href="src/items.js">
   <link rel="modulepreload" href="src/bus.js">
   <link rel="modulepreload" href="src/drop.js">
   <link rel="modulepreload" href="src/course.js">
   <link rel="modulepreload" href="src/traffic.js">
+  <link rel="modulepreload" href="src/mudd-ball.js">
+  <link rel="modulepreload" href="src/mudd-blast.js">
+  <link rel="modulepreload" href="src/mudd-match.js">
+  <link rel="modulepreload" href="src/mudd-pitch.js">
+  <link rel="modulepreload" href="src/mudd-cpu.js">
+  <link rel="modulepreload" href="src/mudd-stadium.js">
   <link rel="modulepreload" href="src/audio.js">
   <link rel="modulepreload" href="src/particles.js">
   <link rel="modulepreload" href="src/music.js">
@@ -74,8 +81,8 @@
   <section class="menu-screen overlay" id="menu" hidden>
     <h2 class="heading"><span>Main Menu</span></h2>
     <nav class="menu-list" aria-label="Main menu">
-      <button id="play-race" data-pane="race">Campus Loop</button>
-      <button id="play-sky" data-pane="sky">Sky Circuit</button>
+      <button id="show-races" data-pane="races">Races</button>
+      <button id="play-ball" data-pane="ball">Pawket League<i class="new">New</i></button>
       <button id="play-free" data-pane="free">Free Drive</button>
       <button id="show-controls" data-pane="controls">How to Play</button>
       <button id="show-tricks" data-pane="tricks">Tricks</button>
@@ -84,41 +91,70 @@
     </nav>
     <div class="preview" id="preview">
       <button class="sheet-back" id="sheet-back">Back</button>
-      <div class="pane" data-pane="race">
-        <div class="frame"><svg id="route-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
-        <dl class="facts"><dt>Length</dt><dd id="route-length"></dd><dt>Best</dt><dd class="led" id="best">--:--.--</dd></dl>
+      <div class="pane" data-pane="races">
+        <div class="frame maps"><img src="src/previews/campus-loop.jpg" width="1016" height="604" alt="" loading="lazy"><img src="src/previews/sky-circuit.jpg" width="1016" height="604" alt="" loading="lazy"></div>
+        <p class="blurb">Race around the Danforth Campus!</p>
+      </div>
+      <div class="pane" data-pane="race" hidden>
+        <div class="frame"><img src="src/previews/campus-loop.jpg" width="1016" height="604" alt="" loading="lazy"></div>
+        <dl class="facts"><dt>Best</dt><dd data-best="loop"></dd></dl>
       </div>
       <div class="pane" data-pane="sky" hidden>
-        <div class="frame"><svg id="sky-preview" viewBox="0 0 200 200" aria-hidden="true"><path/></svg></div>
-        <dl class="facts"><dt>Length</dt><dd id="sky-length"></dd><dt>Best</dt><dd class="led" id="sky-best">--:--.--</dd></dl>
+        <div class="frame"><img src="src/previews/sky-circuit.jpg" width="1016" height="604" alt="" loading="lazy"></div>
+        <dl class="facts"><dt>Best</dt><dd data-best="sky"></dd></dl>
       </div>
       <div class="pane" data-pane="free" hidden>
-        <div class="frame"><canvas id="campus-preview" width="520" height="300" aria-hidden="true"></canvas></div>
+        <div class="frame"><img src="src/previews/free-drive.jpg" width="1016" height="604" alt="" loading="lazy"></div>
+        <p class="blurb">Explore the Danforth Campus!</p>
+      </div>
+      <div class="pane" data-pane="ball" hidden>
+        <div class="frame"><img src="src/previews/pawket-league.jpg" width="1016" height="604" alt="" loading="lazy"></div>
+        <p class="blurb">Play soccer with karts on Mudd Field!</p>
       </div>
       <div class="pane" data-pane="controls" hidden>
-        <div class="column">
-          <h3 class="keys-head">Controls</h3>
-          <dl class="keys keys-only">
-            <dt>Drive</dt><dd><kbd class="arrow">↑</kbd><kbd class="arrow">↓</kbd><kbd class="arrow">←</kbd><kbd class="arrow">→</kbd><span class="plus">/</span><kbd>WASD</kbd></dd>
-            <dt>Drift</dt><dd>Hold <kbd>Enter</kbd><span class="plus">/</span><kbd>Space</kbd> and steer</dd>
-            <dt>Boost</dt><dd>Let go of a drift</dd>
-            <dt>Tricks</dt><dd>Arrows and <kbd>Enter</kbd> in the air</dd>
-            <dt>Item</dt><dd><kbd>E</kbd><span class="plus">/</span><kbd>Shift</kbd></dd>
-            <dt>Hype</dt><dd><kbd>F</kbd> when full</dd>
-            <dt>Stuck</dt><dd><kbd>R</kbd> back on course</dd>
-            <dt>Pause</dt><dd><kbd>Esc</kbd></dd>
-          </dl>
-          <dl class="keys touch-only">
-            <dt>Gas</dt><dd>Automatic</dd>
-            <dt>Steer</dt><dd>Slide your left thumb</dd>
-            <dt>Drift</dt><dd>Hold <kbd>Drift</kbd> and steer</dd>
-            <dt>Boost</dt><dd>Let go of a drift</dd>
-            <dt>Tricks</dt><dd>Slide while in the air</dd>
-            <dt>Item</dt><dd>Tap <kbd>Item</kbd> when lit</dd>
-            <dt>Hype</dt><dd>Tap <kbd>Hype</kbd> when lit</dd>
-          </dl>
+        <div class="how">
+          <section>
+            <h3 class="keys-head">Racing</h3>
+            <dl class="keys keys-only">
+              <dt>Drive</dt><dd><kbd class="arrow">↑</kbd><kbd class="arrow">↓</kbd><kbd class="arrow">←</kbd><kbd class="arrow">→</kbd> or <kbd>WASD</kbd></dd>
+              <dt>Drift</dt><dd>Hold <kbd>Enter</kbd> or <kbd>Space</kbd></dd>
+              <dt>Boost</dt><dd>Let go of a drift</dd>
+              <dt>Tricks</dt><dd>Arrows and <kbd>Enter</kbd> in the air</dd>
+              <dt>Item</dt><dd><kbd>E</kbd> or <kbd>Shift</kbd></dd>
+              <dt>Hype</dt><dd><kbd>F</kbd> when full</dd>
+              <dt>Reset</dt><dd><kbd>R</kbd></dd>
+              <dt>Pause</dt><dd><kbd>Esc</kbd></dd>
+            </dl>
+            <dl class="keys touch-only">
+              <dt>Gas</dt><dd>Automatic</dd>
+              <dt>Steer</dt><dd>Slide your left thumb</dd>
+              <dt>Drift</dt><dd>Hold <kbd>Drift</kbd> and steer</dd>
+              <dt>Boost</dt><dd>Let go of a drift</dd>
+              <dt>Tricks</dt><dd>Slide while in the air</dd>
+              <dt>Item</dt><dd><kbd>Item</kbd> when lit</dd>
+              <dt>Hype</dt><dd><kbd>Hype</kbd> when lit</dd>
+            </dl>
+            <p class="goal">Drifts and tricks fill the <b>hype</b> meter.</p>
+          </section>
+          <section>
+            <h3 class="keys-head">Pawket League</h3>
+            <dl class="keys keys-only">
+              <dt>Honey</dt><dd>Hold <kbd>Left click</kbd> or <kbd>X</kbd> to speed up</dd>
+              <dt>Jump</dt><dd><kbd>Right click</kbd> or <kbd>C</kbd></dd>
+              <dt>Flip</dt><dd>Jump again in the air</dd>
+              <dt>Drift</dt><dd>Hold <kbd>Shift</kbd></dd>
+              <dt>Camera</dt><dd><kbd>Space</kbd></dd>
+              <dt>Roll</dt><dd><kbd>Q</kbd> <kbd>E</kbd> in the air</dd>
+              <dt>Song</dt><dd><kbd>Q</kbd> <kbd>E</kbd> on the ground</dd>
+            </dl>
+            <dl class="keys touch-only">
+              <dt>Honey</dt><dd>Hold <kbd>Honey</kbd> to speed up</dd>
+              <dt>Jump</dt><dd><kbd>Jump</kbd></dd>
+              <dt>Flip</dt><dd>Jump again in the air</dd>
+              <dt>Camera</dt><dd><kbd>Cam</kbd></dd>
+            </dl>
+          </section>
         </div>
-        <p class="goal">Drifts and tricks fill the <b>hype</b> meter.</p>
       </div>
       <div class="pane" data-pane="tricks" hidden>
         <div class="trick-tabs" id="trick-tabs">
@@ -183,17 +219,40 @@
         <p>Inspired by Mario Kart and SSX Tricky.</p>
         <p>Created by <a href="https://tylerdinh.github.io/" target="_blank" rel="noopener">Tyler Dinh</a>.</p>
         <dl class="facts credits">
-          <dt>Music</dt><dd><a href="https://flowerheadmusic.itch.io/somewhat-good-karts" target="_blank" rel="noopener">Somewhat Good: Karts</a> by FlowerheadVGM</dd>
+          <dt>Music</dt><dd><a href="https://flowerheadmusic.itch.io/somewhat-good-karts" target="_blank" rel="noopener">Somewhat Good: Karts</a> by FlowerheadVGM; Electric Dream and Pure by <a href="https://fardifferent.bandcamp.com/" target="_blank" rel="noopener">Of Far Different Nature</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); <a href="https://soundcloud.com/argofox/phlex-light-me-up" target="_blank" rel="noopener">Light Me Up</a> by Phlex feat. Caitlin Gare, <a href="https://soundcloud.com/argofox/aux-stardust" target="_blank" rel="noopener">Stardust</a> by AuX, <a href="https://soundcloud.com/argofox/doctor-vox-hero" target="_blank" rel="noopener">Hero</a>, <a href="https://soundcloud.com/argofox/doctor-vox-frontier" target="_blank" rel="noopener">Frontier</a> and <a href="https://soundcloud.com/argofox/doctor-vox-neon-lights" target="_blank" rel="noopener">Neon Lights</a> by DOCTOR VOX (<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>)</dd>
           <dt>Sound</dt><dd><a href="https://soundeffect-lab.info/" target="_blank" rel="noopener">Sound Effect Lab</a></dd>
           <dt>Map</dt><dd id="about-map"></dd>
           <dt>Elevation</dt><dd id="about-terrain"></dd>
-          <dt>Type</dt><dd>Saira, Cormorant Garamond, Silkscreen, DSEG7, Numerosity</dd>
+          <dt>Type</dt><dd>Saira, Silkscreen, DSEG7, Numerosity</dd>
           <dt>3D</dt><dd>three.js</dd>
         </dl>
         <p>Not affiliated with or endorsed by Washington University in St.&nbsp;Louis.</p>
       </div>
     </div>
-    <p class="help">Enter: select &nbsp; Esc: back</p>
+  </section>
+
+  <section class="menu-screen overlay" id="soundtrack" hidden>
+    <h2 class="heading"><span>PL Soundtrack</span></h2>
+    <nav class="menu-list" id="songs" aria-label="PL Soundtrack"></nav>
+  </section>
+
+  <section class="menu-screen overlay" id="races" hidden>
+    <h2 class="heading"><span>Races</span></h2>
+    <nav class="menu-list" aria-label="Races">
+      <button id="play-race" data-pane="race">Campus Loop<small data-best="loop"></small></button>
+      <button id="play-sky" data-pane="sky">Sky Circuit<small data-best="sky"></small></button>
+      <button id="races-back">Back</button>
+    </nav>
+  </section>
+
+  <section class="menu-screen overlay" id="sides" hidden>
+    <h2 class="heading"><span>Pawket League</span></h2>
+    <nav class="menu-list" aria-label="Players a side">
+      <button data-side="1">1 v 1</button>
+      <button data-side="2">2 v 2</button>
+      <button data-side="3">3 v 3</button>
+      <button id="sides-back">Back</button>
+    </nav>
   </section>
 
   <div class="hud" id="hud" hidden>
@@ -206,25 +265,29 @@
     <div class="hint" id="hint" aria-live="polite"></div>
     <div class="tricks" id="tricks" aria-hidden="true"><div class="names" id="trick-names"></div><div class="points" id="trick-points"></div></div>
     <div class="item race-only empty" id="item"><span id="item-name"></span></div>
-    <div class="item-does race-only" id="item-does"></div>
     <div class="location" id="place"></div>
     <div class="readout">
       <div class="speed"><b id="speed-value">0</b><span>km/h</span></div>
       <div class="clock race-only" id="time-total">0:00.00</div>
     </div>
     <canvas class="minimap" id="minimap" width="240" height="240" aria-hidden="true"></canvas>
+    <div class="score ball-only" id="score"><b class="red" id="score-red">0</b><span class="led" id="score-clock">2:00</span><b class="blue" id="score-blue">0</b></div>
+    <div class="honey ball-only" aria-hidden="true"><b id="honey-left">0</b><span>Honey</span></div>
+    <div class="ball-arrow ball-only" id="ball-arrow" hidden></div>
+    <div class="card goal-card ball-only" id="goal-card" aria-hidden="true"></div>
+    <p class="said" id="goal-said" role="status"></p>
     <div class="flyin" id="message" role="status" aria-live="assertive"></div>
     <div class="lights" id="lights" aria-hidden="true"><span></span><span></span><span></span></div>
     <div class="banner wrong-way" id="wrong-way" hidden>Wrong way</div>
     <button class="pause-button" id="pause-button">Pause</button>
   </div>
   <div class="ticker" id="ticker" aria-live="polite"></div>
+  <div class="now-playing" id="now-playing" role="status"><span aria-hidden="true">♪</span><b></b><small></small></div>
 
   <section class="menu-screen overlay" id="results" hidden>
-    <h2 class="heading"><span>Results</span></h2>
+    <h2 class="heading"><span>Results</span><i class="final" id="final-score" role="img"><b class="red"></b><b class="blue"></b></i></h2>
     <ol class="results" id="results-list"></ol>
-    <p class="best-line" id="results-best"></p>
-    <p class="best-line" id="results-trick"></p>
+    <div class="cards" id="results-cards"></div>
     <nav class="menu-list" aria-label="After the race">
       <button id="again">Race Again</button>
       <button id="share">Share</button>
@@ -239,6 +302,7 @@
       <button id="restart">Restart</button>
       <button data-pane="controls">How to Play</button>
       <button data-pane="tricks">Tricks</button>
+      <button id="pause-soundtrack" hidden>PL Soundtrack<small></small></button>
       <button id="pause-options">Options</button>
       <button id="quit">Main Menu</button>
     </nav>
@@ -250,6 +314,7 @@
       <button id="set-difficulty">Difficulty<small></small></button>
       <button id="set-assist">Driving Assist<small></small></button>
       <button id="set-sound">Sound<small></small></button>
+      <button id="show-soundtrack">PL Soundtrack</button>
       <button id="set-full" hidden>Full Screen<small></small></button>
       <button id="options-back">Back</button>
     </nav>
@@ -257,7 +322,13 @@
 
   <div class="touch-controls">
     <div class="steer" data-steer="" role="application" aria-label="Steering: slide left or right"><span>◀</span><span>▶</span></div>
-    <div class="pads">
+    <div class="pads ball-pads">
+      <button data-touch="hype" class="small">Cam</button>
+      <button data-touch="jump">Jump</button>
+      <button data-touch="down" class="small">Brake</button>
+      <button data-touch="item">Honey</button>
+    </div>
+    <div class="pads race-pads">
       <button data-touch="hype" class="small">Hype</button>
       <button data-touch="item" class="small race-only">Item</button>
       <button data-touch="down" class="small">Brake</button>

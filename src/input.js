@@ -16,6 +16,28 @@ const KEYS = {
   Escape: 'pause', KeyP: 'pause', Enter: 'confirm', KeyR: 'reset', KeyM: 'mute',
 };
 
+/** Keys that change the song instead of what they usually do, while the soundtrack is what's playing. */
+const SONG_KEYS = {KeyQ: 'lastsong', KeyE: 'nextsong'};
+/**
+ * What keys do in a Mudd Ball match, laid out as players of car soccer expect,
+ * with X and C for anyone whose trackpad makes two mouse buttons awkward.
+ */
+const PLAY_KEYS = {...SONG_KEYS, Space: 'camera', KeyF: 'camera', ShiftLeft: 'slide', ShiftRight: 'slide', KeyX: 'boost',
+  KeyC: 'jump'};
+/** And the mouse's buttons there, by number: left and right. */
+const PLAY_CLICKS = {0: 'boost', 2: 'jump'};
+/** The keys above in force now, over the usual ones. */
+let layout = {};
+
+/**
+ * Sets which keys are in force.
+ * @param {boolean} match Whether a Mudd Ball match is being played.
+ * @param {boolean} songs Whether the soundtrack is what's playing.
+ */
+export function setLayout(match, songs) {
+  layout = match ? PLAY_KEYS : songs ? SONG_KEYS : {};
+}
+
 /**
  * The steering pad: how far from its middle, in pixels, a thumb must be to
  * steer at all and to steer fully, the least it steers once it does, and
@@ -26,8 +48,8 @@ const PAD = {dead: 5, full: 44, least: 0.45, lift: 34};
 let thumb = null;
 
 /** Gamepad buttons, in the standard layout, and the actions they do; A is both gas and confirm. */
-const BUTTONS = {0: ['up', 'confirm'], 1: ['item'], 2: ['down'], 3: ['hype'], 4: ['drift'], 5: ['drift'],
-  6: ['down'], 7: ['up'], 8: ['reset'], 9: ['pause'], 12: ['up'], 13: ['down'], 14: ['left'], 15: ['right']};
+const BUTTONS = {0: ['up', 'confirm', 'jump'], 1: ['item'], 2: ['down', 'slide'], 3: ['hype'], 4: ['drift'], 5: ['drift'],
+  6: ['down', 'brake'], 7: ['up', 'gas'], 8: ['reset'], 9: ['pause'], 11: ['nextsong'], 12: ['up'], 13: ['down'], 14: ['left'], 15: ['right']};
 /** How far a stick must be pushed to count. */
 const STICK = 0.25;
 /** What the gamepad holds down, and how far it steers, 1 for left. */
@@ -78,20 +100,32 @@ export function initInput() {
   setTouch(prefersTouch());
   stopZoom();
   window.addEventListener('keydown', (e) => {
-    const action = KEYS[e.code];
+    const action = layout[e.code] || KEYS[e.code];
     // Browser shortcuts, such as reload, aren't for the game.
     if (!action || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     if (touchMode) setTouch(false);
     press(action);
   });
-  window.addEventListener('keyup', (e) => held.delete(KEYS[e.code]));
+  window.addEventListener('keyup', (e) => {
+    held.delete(KEYS[e.code]);
+    // Whichever it meant when it went down.
+    held.delete(PLAY_KEYS[e.code]);
+  });
+  // Mouse events rather than pointer events, which report only the first of two buttons held.
+  window.addEventListener('mousedown', (e) => {
+    const action = PLAY_CLICKS[e.button];
+    if (layout !== PLAY_KEYS || touchMode || !action || e.target.closest('button, a')) return;
+    e.preventDefault();
+    press(action);
+  });
+  window.addEventListener('mouseup', (e) => held.delete(PLAY_CLICKS[e.button]));
   window.addEventListener('blur', releaseAll);
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' && !touchMode) setTouch(true);
   }, {capture: true});
-  // A long press on a control must not open the browser's menu.
-  window.addEventListener('contextmenu', (e) => e.target.closest('.touch-controls') && e.preventDefault());
+  // A long press on a control, or a right click to jump, must not open the browser's menu.
+  window.addEventListener('contextmenu', (e) => (layout === PLAY_KEYS || e.target.closest('.touch-controls')) && e.preventDefault());
 
   for (const button of document.querySelectorAll('[data-touch]')) {
     const action = button.dataset.touch;
@@ -201,6 +235,30 @@ export function readControls(airborne = false) {
     freestyle: touchMode,
     // The directions themselves, for combos: up and down cancel out in the throttle.
     dirs: [up && 'U', down && 'D', steer > 0.3 && 'L', steer < -0.3 && 'R'].filter(Boolean),
+  };
+}
+
+/**
+ * The controls this frame in Mudd Ball. The stick is as it's pushed: up is
+ * the gas on the ground, and turns the nose down in the air.
+ * @return {{throttle: number, steer: number, stick: number, roll: number, jump: boolean, boost: boolean, drift: boolean}}
+ *     Stick is 1 pushed up and -1 pulled down; roll is 1 to roll right.
+ */
+export function readPlay() {
+  const on = (action) => held.has(action) || pad.held.has(action);
+  const {steer} = readControls();
+  const gas = held.has('up') || pad.held.has('gas');
+  const brake = held.has('down') || pad.held.has('brake');
+  const lifted = (held.has('up') || pad.held.has('stickup') || thumb?.y < -PAD.lift ? 1 : 0) -
+      (held.has('down') || pad.held.has('stickdown') || thumb?.y > PAD.lift ? 1 : 0);
+  return {
+    throttle: brake ? -1 : gas || touchMode ? 1 : 0,
+    steer,
+    stick: lifted,
+    jump: on('jump'),
+    roll: (held.has('nextsong') ? 1 : 0) - (held.has('lastsong') ? 1 : 0),
+    boost: held.has('boost') || on('item'),
+    drift: on('slide') || pad.held.has('drift'),
   };
 }
 

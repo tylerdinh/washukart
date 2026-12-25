@@ -518,3 +518,14 @@ export class Air {
     return result;
   }
 }
+
+/**
+ * Counts up tricks done more than once in a string of them, so a long one can be taken in at a glance.
+ * @param {!Array<string>} names In the order they were done.
+ * @return {!Array<string>} Each once, where it first came, such as "4x Handstand".
+ */
+export function countUp(names) {
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+  return [...counts].map(([name, n]) => (n > 1 ? `${n}x ${name}` : name));
+}

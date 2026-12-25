@@ -1,12 +1,14 @@
 /**
  * @fileoverview Sound: a synthesized engine whose pitch follows speed, and
- * short effects recorded by Sound Effect Lab (soundeffect-lab.info), with
+ * short effects, most recorded by Sound Effect Lab (soundeffect-lab.info), with
  * synthesized stand-ins until they load. Browsers only allow audio after a tap
  * or key press, and Safari only counts some of those, so every gesture tries
  * to unlock it.
  */
 
 let ctx = null;
+/** How loud the effects are beside the music. */
+const EFFECTS = 0.8;
 /** Everything heard goes through output; all but the music goes through master first. */
 let output = null;
 let master = null;
@@ -41,7 +43,7 @@ export function startAudio() {
   muffler.frequency.value = CLEAR;
   output.connect(muffler).connect(ctx.destination);
   master = ctx.createGain();
-  master.gain.value = effectsOn ? 1 : 0;
+  master.gain.value = effectsOn ? EFFECTS : 0;
   master.connect(output);
   loadSamples();
 
@@ -87,7 +89,7 @@ export function startAudio() {
  */
 export function setEffects(on) {
   effectsOn = on;
-  if (master) master.gain.value = on ? 1 : 0;
+  if (master) master.gain.value = on ? EFFECTS : 0;
 }
 
 /**
@@ -147,6 +149,43 @@ export function setEngine(speed, throttle, running) {
   engine.gain.gain.setTargetAtTime(running ? 0.09 + Math.max(0, throttle) * 0.07 : 0, t, 0.1);
 }
 
+/** @type {?{gain: !GainNode, source: !AudioBufferSourceNode}} The wind blowing now, if any. */
+let wind = null;
+
+/**
+ * Blows wind past, rising and dying away: low and soft, as loud bright noise
+ * sounds like a crowd.
+ * @param {number} length Seconds.
+ */
+function blow(length) {
+  hushWind();
+  const t = ctx.currentTime;
+  const source = ctx.createBufferSource();
+  source.buffer = noiseBuffer();
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(220, t);
+  filter.frequency.linearRampToValueAtTime(700, t + length * 0.6);
+  filter.frequency.linearRampToValueAtTime(260, t + length);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.5, t + length * 0.5);
+  gain.gain.linearRampToValueAtTime(0, t + length);
+  source.connect(filter).connect(gain).connect(master);
+  source.start(t, 0, length);
+  wind = {gain, source};
+}
+
+/** Stops the wind, as when the drop it blows through is skipped. */
+export function hushWind() {
+  if (!wind) return;
+  const t = ctx.currentTime;
+  wind.gain.gain.cancelScheduledValues(t);
+  wind.gain.gain.setTargetAtTime(0, t, 0.03);
+  wind.source.stop(t + 0.2);
+  wind = null;
+}
+
 /** Seconds of white noise kept for effects to play slices of. */
 const NOISE_LENGTH = 2;
 /** @type {?AudioBuffer} */
@@ -173,7 +212,7 @@ const SAMPLES = {
   countdown: 0.5, go: 0.55, pickup: 0.5, boost: 0.5, hit: 0.6, bump: 0.45, throw: 0.5,
   finish: 0.5, hop: 0.3, land: 0.5, tier: 0.35, tick: 0.25, rocket: 0.5, lap: 0.5,
   stall: 0.4, trick: 0.55, landed: 0.45, bail: 0.6, grind: 0.35, smash: 0.5, hype: 0.6,
-  ding: 0.4,
+  ding: 0.4, goal: 0.75,
 };
 /** @type {!Map<string, !AudioBuffer>} */
 const samples = new Map();
@@ -193,7 +232,7 @@ function loadSamples() {
  * Plays a short effect.
  * @param {string} name countdown, go, pickup, boost, hit, bump, throw, finish, hop,
  *     land, tier, tick, rocket, lap, stall, trick, landed, bail, hype, grind,
- *     smash, ding, glass, splash, horn, wind, chute or shockwave.
+ *     smash, ding, glass, splash, horn, wind, chute, shockwave or goal.
  * @param {number=} rate Playback speed, which also shifts the pitch.
  * @param {number=} loudness A share of a recorded effect's usual volume.
  */
@@ -276,12 +315,12 @@ export function play(name, rate = 1, loudness = 1) {
   } else if (name === 'splash') {
     noise(0.9, 1800, 260, 0.6);
     tone(160, 0, 0.35, 'sine', 0.2, 55);
-  } else if (name === 'shockwave') {
+  } else if (name === 'shockwave' || name === 'goal') {
     tone(170, 0, 0.8, 'sine', 0.45, 36);
     noise(0.7, 500, 120, 0.4);
     noise(0.5, 900, 3200, 0.12);
   } else if (name === 'wind') {
-    noise(1.9, 500, 2600, 1.7);
+    blow(1.9);
   } else if (name === 'chute') {
     noise(0.22, 2400, 300, 0.6);
     tone(150, 0, 0.18, 'sine', 0.35, 70);

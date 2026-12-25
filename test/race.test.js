@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {SKY_CIRCUIT, advanceProgress, buildTrack, elevation, finished, fitProfile, profileLength, skywayProfile,
+import {SKY_CIRCUIT, advanceProgress, buildTrack, elevation, fallBack, finished, fitProfile, profileLength, skywayProfile,
   standings} from '../src/race.js';
 
 // A 400 m square loop, sampled every 2 m, running clockwise from (0, 0).
@@ -102,3 +102,11 @@ function climbsOnlyByRamps(profile) {
     last = h;
   }
 }
+
+test('a racer who falls off a deck goes back short of where they left it, and never over a gap they had cleared', () => {
+  const deck = [[40, 5, 5, 'line'], [20, 0, 0, 'gap'], [40, 5, 5, 'line']];
+  assert.equal(fallBack(deck, 30, 14), 16, 'over the side: back a way');
+  assert.equal(fallBack(deck, 50, 14), 61, 'down the gap: just past it');
+  assert.equal(fallBack(deck, 66, 14), 60, 'soon after the gap: no farther back than its far edge');
+  assert.equal(fallBack(deck, 5, 14), 0, 'soon after the start: no farther back than that');
+});

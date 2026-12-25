@@ -69,7 +69,8 @@ class Pool {
     for (let i = 0; i < this.max; i++) {
       const p = this.items[i];
       if (p.age >= p.life) {
-        this.alpha.array[i] = 0;
+        // At no size too, or a phone still fills in every clear pixel of it.
+        this.alpha.array[i] = this.size.array[i] = 0;
         continue;
       }
       p.age += dt;

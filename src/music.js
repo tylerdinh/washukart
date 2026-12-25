@@ -1,7 +1,7 @@
 /**
  * @fileoverview The soundtrack: tracks from "Somewhat Good: Karts", a
- * royalty-free collection from itch.io, streamed from src/music and routed
- * through the sound bus so hype mode can fire them up.
+ * royalty-free collection from itch.io, and one for Mudd Ball, streamed from
+ * src/music and routed through the sound bus so hype mode can fire them up.
  */
 
 import {audioBus} from './audio.js';
@@ -9,6 +9,8 @@ import {audioBus} from './audio.js';
 const VOLUME = 0.55;
 /** Seconds to fade one track out and the next in. */
 const FADE = 0.6;
+/** Seconds before a song ends to start loading the next. */
+const LOAD_AHEAD = 20;
 
 /** @type {!Object<string, string>} Which file plays for each part of the game. */
 const TRACKS = {
@@ -17,6 +19,7 @@ const TRACKS = {
   free: 'ghost-trials',
   race: 'highway-hustle',
   sky: 'rainbow-way',
+  goal: 'goal',
   won: 'you-won',
   lost: 'you-lost',
   results: 'race-results',
@@ -33,9 +36,13 @@ const ready = new Map();
 let playing = null;
 /** @type {?{audio: !HTMLAudioElement, gain: !GainNode}} */
 let current = null;
+/** @type {?{audio: !HTMLAudioElement, gain: !GainNode}} A burst of music playing over the track, such as a goal's. */
+let burst = null;
 let hype = false;
 /** Whether the player wants music at all, and whether it's turned down for a pause. */
 let wanted = true;
+/** How fast songs play, kept from one to the next. */
+let tempo = 1;
 let ducked = false;
 /**
  * The chain every track plays into: a volume for ducking, then shelves that
@@ -93,9 +100,9 @@ function ensureChain() {
   return chain;
 }
 
-/** @return {!HTMLAudioElement} A track's player. */
+/** @return {!HTMLAudioElement} The player for a track, or for a song by its file's name. */
 function player(name) {
-  return new Audio(new URL(`./music/${TRACKS[name]}.mp3`, import.meta.url).href);
+  return new Audio(new URL(`./music/${TRACKS[name] || name}.mp3`, import.meta.url).href);
 }
 
 /**
@@ -119,10 +126,35 @@ export function preloadMusic(names) {
  *     results, or null.
  */
 export function playMusic(name) {
-  if (name === playing) return;
+  if (name !== playing) start(name, TRACKS[name] && !THEN[name], () => THEN[name] && playMusic(THEN[name]));
+}
+
+/**
+ * Fades to a song, which plays once through at the tempo set.
+ * @param {string} id Its file's name in src/music.
+ * @param {function()} onEnd Called when it plays out, but not if something else comes on first.
+ * @param {function(): ?string} upNext The song to follow, asked for near the end, to load it ahead.
+ */
+export function playSong(id, onEnd, upNext) {
+  start(id, false, onEnd, true);
+  if (!current) return;
+  setMusicTempo(tempo);
+  const {audio} = current;
+  const loadNext = () => {
+    if (!(audio.duration - audio.currentTime < LOAD_AHEAD)) return;
+    audio.removeEventListener('timeupdate', loadNext);
+    const next = upNext();
+    if (next && !navigator.connection?.saveData) preloadMusic([next]);
+  };
+  audio.addEventListener('timeupdate', loadNext);
+}
+
+/** Fades from whatever's playing to a track or song, which can wait, silent, for a burst of music to finish. */
+function start(name, loop, onEnd, afterBurst = false) {
   const c = ensureChain();
   if (!c) return;
   playing = name;
+  if (!afterBurst) endBurst();
   setMusicHype(false);
   const ctx = c.bus.ctx;
   if (current) {
@@ -135,16 +167,48 @@ export function playMusic(name) {
   const audio = ready.get(name) || player(name);
   // Each player can feed the sound bus only once.
   ready.delete(name);
-  audio.loop = !THEN[name];
+  audio.loop = loop;
   // Sped up for the final lap without going up in key.
   audio.preservesPitch = true;
   const gain = ctx.createGain();
   gain.gain.value = 0;
-  gain.gain.setTargetAtTime(1, ctx.currentTime, FADE / 4);
+  if (!burst) gain.gain.setTargetAtTime(1, ctx.currentTime, FADE / 4);
   ctx.createMediaElementSource(audio).connect(gain).connect(c.out);
-  if (THEN[name]) audio.addEventListener('ended', () => playing === name && playMusic(THEN[name]));
+  audio.addEventListener('ended', () => current?.audio === audio && onEnd());
   audio.play().catch(() => {});
   current = {audio, gain};
+}
+
+/**
+ * Plays a short burst of music in place of the track, which comes back after.
+ * @param {string} name As in playMusic, such as goal.
+ */
+export function playBurst(name) {
+  const c = ensureChain();
+  if (!c || !wanted) return;
+  endBurst();
+  const ctx = c.bus.ctx;
+  const audio = ready.get(name) || player(name);
+  ready.delete(name);
+  const gain = ctx.createGain();
+  ctx.createMediaElementSource(audio).connect(gain).connect(c.out);
+  burst = {audio, gain};
+  current?.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+  audio.addEventListener('ended', () => burst?.audio === audio && endBurst());
+  audio.play().catch(() => {});
+  // Ready for the next one.
+  preloadMusic([name]);
+}
+
+/** Fades out a burst of music, if one's playing, and brings the track back. */
+export function endBurst() {
+  if (!burst) return;
+  const {audio, gain} = burst;
+  burst = null;
+  const t = chain.bus.ctx.currentTime;
+  gain.gain.setTargetAtTime(0, t, FADE / 4);
+  setTimeout(() => audio.pause(), FADE * 1000 + 200);
+  current?.gain.gain.setTargetAtTime(1, t, FADE / 2);
 }
 
 /**
@@ -160,6 +224,7 @@ export function resumeMusic() {
  * @param {number} multiplier
  */
 export function setMusicTempo(multiplier) {
+  tempo = multiplier;
   if (current) current.audio.playbackRate = multiplier;
 }
 
@@ -186,6 +251,7 @@ export function setMusic(on) {
  * @param {boolean} asleep
  */
 export function sleepMusic(asleep) {
+  if (asleep) endBurst();
   if (asleep) current?.audio.pause();
   else resumeMusic();
 }
