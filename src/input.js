@@ -48,9 +48,35 @@ function press(action) {
   held.add(action);
 }
 
+/**
+ * Keeps quick taps and two thumbs from zooming the page. Safari on iPhones
+ * ignores the viewport tag's user-scalable and doesn't always honor
+ * touch-action, so the touches themselves are canceled; pointer events still
+ * fire. A page that's zoomed anyway can still be pinched back out.
+ */
+function stopZoom() {
+  const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
+  const cancel = (e) => e.cancelable && e.preventDefault();
+  const listen = (type, listener) => document.addEventListener(type, listener, {passive: false});
+  listen('gesturestart', (e) => zoomed() || cancel(e));
+  listen('touchstart', (e) => {
+    if (e.target.closest('.touch-controls') || (e.target.id === 'scene' && !zoomed())) cancel(e);
+  });
+  listen('touchmove', (e) => {
+    if (e.touches.length > 1 && !zoomed()) cancel(e);
+  });
+  listen('touchend', (e) => {
+    if (!e.target.closest('.title-screen') || e.touches.length || zoomed()) return;
+    // Canceling the tap cancels its click too, which is what the title screen listens for.
+    cancel(e);
+    if (e.defaultPrevented) e.target.click();
+  });
+}
+
 /** Starts listening to the keyboard and the touch controls in the page. */
 export function initInput() {
   setTouch(prefersTouch());
+  stopZoom();
   window.addEventListener('keydown', (e) => {
     const action = KEYS[e.code];
     // Browser shortcuts, such as reload, aren't for the game.
