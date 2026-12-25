@@ -1619,7 +1619,7 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
   left: 0;
   right: 0;
   font-family: 'Mayro Kart Retro', var(--display);
-  font-size: clamp(3rem, 9.5vw, 8.4rem);
+  font-size: clamp(2.2rem, 6.6vw, 5.8rem);
   font-stretch: normal;
   font-style: normal;
   font-weight: 400;
@@ -1692,7 +1692,7 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 
 .flyin[data-grade='4'],
 .flyin[data-grade='5'] {
-  font-size: clamp(3.1rem, 10.5vw, 9rem);
+  font-size: clamp(2.3rem, 7.3vw, 6.3rem);
 }
 
 /* A landing's grade slams in fast, holds just long enough to read, and is gone. */
@@ -1707,7 +1707,7 @@ body:is([data-mode='title'], [data-mode='menu'], [data-mode='paused']) .ticker {
 /* Ascendant, past Godlike: bigger, haloed, the rainbow racing, and the
    quake running the whole time it's up. */
 .flyin[data-grade='6'] {
-  font-size: clamp(3.2rem, 11.5vw, 9.6rem);
+  font-size: clamp(2.4rem, 8vw, 6.8rem);
 }
 
 /* The halo: a golden ring floating over the word, and a glowing burst with
@@ -2302,7 +2302,7 @@ body:not(.touch) .pause-button {
 
   .touch .flyin {
     top: 41%;
-    font-size: 3rem;
+    font-size: 2.2rem;
   }
 
   /* On the grid there are no tricks to clear, only the kart. */
@@ -2473,7 +2473,7 @@ body:not(.touch) .pause-button {
 
 @media (max-height: 480px) and (max-width: 700px) {
   .touch .flyin {
-    font-size: 2.2rem;
+    font-size: 1.7rem;
   }
 
   .touch .hint {
@@ -2497,7 +2497,7 @@ body:not(.touch) .pause-button {
 /* The narrowest phones: room for the longest name beside a time. */
 @media (max-width: 400px) {
   .touch .flyin {
-    font-size: 2.6rem;
+    font-size: 2rem;
   }
 
   .title-screen.docked .logo {
@@ -2837,7 +2837,7 @@ body:not(.ballgame) .ball-pads,
 /* In a match the big word is up under the score, clear of the goal and what's going off in it. */
 .ballgame .flyin {
   top: max(104px, 15%);
-  font-size: clamp(3rem, 9vw, 7.6rem);
+  font-size: clamp(2.2rem, 6.2vw, 5.3rem);
 }
 
 /* Below the hint while there's one up. */
@@ -2852,7 +2852,7 @@ body:not(.ballgame) .ball-pads,
 @media (max-height: 480px) {
   .ballgame .flyin {
     top: 68px;
-    font-size: 2.9rem;
+    font-size: 2.1rem;
   }
 
   .ballgame.touch:has(.hint:not(:empty)) .flyin {
